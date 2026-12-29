@@ -11,7 +11,9 @@ class IdentificationHistoryTest {
 
     private fun ExperimentResult.withRead(reply: String): ExperimentResult {
         val steps = recording.steps.takeWhile { it.request != IdentificationExperiment.RAW_REQUEST } +
-            ReplayStep(IdentificationExperiment.RAW_REQUEST, listOf(ReplayChunk(40, reply.take(5)), ReplayChunk(520, reply.drop(5))))
+            ReplayStep(IdentificationExperiment.RAW_REQUEST, listOf(
+                ReplayChunk(40, reply.take(5)), ReplayChunk(520, reply.drop(5)),
+            ).filter { it.text.isNotEmpty() })
         return copy(outcome = ExperimentOutcome.STOPPED, requestAtMillis = requestAtMillis.take(steps.size),
             recording = recording.copy(steps = steps), summary = "Untrusted success message")
     }
@@ -60,7 +62,7 @@ class IdentificationHistoryTest {
         val replies = listOf("NO DATA\r>", "793 03 7F 22 31\r>", "793 03 7F 22 78\r>", "793 03 7F 00 31\r>")
         val results = replies.map { requireNotNull(IdentificationHistory.analyze(run.withRead(it).report())).routes.first().result }
         assertEquals(4, results.distinct().size)
-        val interrupted = listOf("NO DATA\r", "793 03 7F 22 31\r", "     ").map {
+        val interrupted = listOf("NO DATA\r", "793 03 7F 22 31\r", "").map {
             requireNotNull(IdentificationHistory.analyze(run.withRead(it).report())).routes.first()
         }
         assertEquals(3, interrupted.map { it.result }.distinct().size)
