@@ -106,7 +106,7 @@ internal class ClusterReadSession(plan: IdentificationPlan) {
         r.rejection?.let { code ->
             if (index == 0) stop("The part-number read was rejected (${hex(code)}). Service records not requested.")
             // An unsupported service (11) applies to the whole sequence.
-            if (code != 0x31) stop("Read rejected with " + hex(code) + ". Stopping the simulation.")
+            if (code != 0x31) stop("Read rejected with " + hex(code) + ". Stopping the sequence.")
             return advance()
         }
         if (r.complete) {
@@ -141,9 +141,15 @@ internal class ClusterReadSession(plan: IdentificationPlan) {
     /** Counts only. Never include identifier text or record bytes here. */
     fun progress(): String = records.filter { it.expected != null || it.rejection != null }
         .joinToString(" ") { r ->
-            if (!r.settled) return@joinToString r.label + " " + r.payload.size + "/" + (r.expected ?: "?") + " bytes. Incomplete exchange."
+            if (!r.settled) return@joinToString "${r.label} ${r.payload.size}/${r.expected ?: "?"} bytes. Incomplete exchange."
             r.rejection?.let { "${r.label} rejected (${hex(it)})." } ?: "${r.label} ${r.payload.size}/${r.expected} bytes."
-        }.ifEmpty { "No reply bytes received." }
+        }.ifEmpty {
+            when {
+                noData -> "The scanner reported NO DATA."
+                pending -> "Response pending. No final reply recorded."
+                else -> "No valid part-number reply recorded."
+            }
+        }
 
     /** Private evidence: contains the reported part number and raw record bytes. */
     fun evidence(): List<String> = records.mapNotNull { r ->

@@ -59,7 +59,7 @@ class ClusterReadTest {
         assertFalse(Regex("""\b0[1-7](?:10|11|14|27|28|2E|2F|31|3B|85)[0-9A-F]*\b""").containsMatchIn(preview))
     }
 
-    @Test fun recordsAreNeverRequestedFromAModuleThatIsNotTheCluster() = runTest {
+    @Test fun simulationStopsOnAMismatchedPartNumber() = runTest {
         // 7P5919204H is a dashboard clock.
         val clock = "77E 21 39 31 39 32 30 34 48\r77E 22 20 00 00 00 00 00 00\r>"
         val script = ClusterScript(good + (fc to listOf(clock)), testScheduler.timeSource)
@@ -82,9 +82,35 @@ class ClusterReadTest {
         }
     }
 
+    @Test fun hostHistoryRequiresAValidTimelineAndReportsOnlyAttemptedContinuation() = runTest {
+        val plan = IdentificationPlan.B_HOST
+        val hostFc = "30020A0000000000"
+        val script = ClusterScript(good + (hostFc to listOf(rest)), testScheduler.timeSource, holdMillis = 100)
+        val run = IdentificationExperiment.run(script, testScheduler.timeSource, plan)
+        val review = requireNotNull(IdentificationHistory.analyze(run.report()))
+        assertEquals(ExperimentOutcome.OBSERVED, run.outcome)
+        assertEquals(200L, review.routes.single().elapsedMillis)
+        assertTrue(review.note.orEmpty().startsWith("One flow-control attempt"))
+        val tooEarly = run.requestAtMillis.toMutableList()
+        tooEarly[tooEarly.lastIndex] = 99L
+        assertNull(IdentificationHistory.analyze(run.copy(requestAtMillis = tooEarly).report()))
+        val prefix = run.copy(recording = run.recording.copy(steps = run.recording.steps.dropLast(1)),
+            requestAtMillis = run.requestAtMillis.dropLast(1))
+        val partial = requireNotNull(IdentificationHistory.analyze(prefix.report()))
+        assertEquals("Incomplete recording", partial.outcome)
+        assertTrue(partial.note.orEmpty().startsWith("No flow-control attempt"))
+        assertNull(partial.routes.single().partNumber)
+        assertEquals(6, partial.routes.single().byteCount)
+        val edited = run.copy(recording = run.recording.copy(steps = run.recording.steps + run.recording.steps.last()),
+            requestAtMillis = run.requestAtMillis + 200L)
+        assertNull(IdentificationHistory.analyze(edited.report()))
+    }
+
     @Test fun noPollingAfterPendingAndNoRetryEvenOnSilence() = runTest {
         val script = ClusterScript(good + (read("F187") to listOf(pendingReply)), testScheduler.timeSource)
-        assertEquals(ExperimentOutcome.STOPPED, run(script, testScheduler.timeSource).outcome)
+        val pending = run(script, testScheduler.timeSource)
+        assertEquals(ExperimentOutcome.STOPPED, pending.outcome)
+        assertTrue(pending.summary.contains("pending"))
         assertEquals(listOf(read("F187")), script.frames())
         val same = ClusterScript(good + (read("F187") to listOf(pendingReply.dropLast(1) + first)), testScheduler.timeSource)
         assertEquals(ExperimentOutcome.OBSERVED, run(same, testScheduler.timeSource).outcome)
@@ -120,8 +146,9 @@ class ClusterReadTest {
         }
     }
 
-    @Test fun unsupportedRecordsAreSkippedButOtherRejectionsEndTheRun() = runTest {
-        for (code in listOf("31")) {
+    @Test fun outOfRangeRecordsAreSkippedButOtherRejectionsEndTheRun() = runTest {
+        run {
+            val code = "31"
             val script = ClusterScript(good + (read("0351") to listOf("77E 03 7F 22 $code\r>")), testScheduler.timeSource)
             val result = run(script, testScheduler.timeSource)
             assertEquals(ExperimentOutcome.OBSERVED, result.outcome)
