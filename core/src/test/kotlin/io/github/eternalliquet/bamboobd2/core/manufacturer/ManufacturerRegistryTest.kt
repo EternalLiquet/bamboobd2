@@ -81,6 +81,13 @@ class ManufacturerRegistryTest {
         assertTrue(oil.reason.contains("Instrument cluster"))
         assertTrue(oil.reason.contains("distance indicator threshold"))
         assertTrue(oil.reason.contains("last-service due date"))
+        assertTrue(oil.reason.contains("Maintenance/Repairs"))
+        assertTrue(oil.reason.contains("Reset Service Interval"))
+        assertTrue(oil.reason.contains("engine variant"))
+        assertTrue(oil.reason.contains("V6-specific"))
+        assertTrue(oil.definition.source.contains("diagnostdata.com"))
+        assertTrue(oil.reason.contains("vendor documentation aggregation"))
+        assertTrue(oil.reason.contains("does not identify a distinct oil-only selector"))
         assertTrue(confirmed.capabilities.single { it.definition.id == "porsche.service-reset" }
             .reason.contains("never resets"))
     }

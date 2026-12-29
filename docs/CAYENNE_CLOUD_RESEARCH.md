@@ -135,3 +135,10 @@ Together with the e-Scan exact-generation coverage and the owner/forum UI report
 A public [Launch/X431 tool-vendor blog](https://www.cnautotool.com/blog/porsche-cayenne-958-coding-with-launch-x431-v/) describes the **Instrument Cluster** oil page as having a \"distance indicator threshold\" and a last-service due month/day/year, and says the Intermediate and Major pages are separate. This is useful same-generation, oil-specific UI evidence: it supports a candidate model with an oil-specific threshold plus due-date display rather than an undifferentiated service lamp.
 
 The page is an unverified vendor-published UI lead, not an independent owner report or Porsche protocol document or a report from the owner's 2014 S V8. It exposes no module software identity, address, request/response bytes, field encoding, session requirements, Veepeak behavior or oil-only before/after trace. The UI wording is therefore recorded as a research lead only; it does not unlock a reader or reset.
+
+
+## New exact-generation PIWIS workflow lead checked 2026-12-29
+
+A [Cayenne II (2010–2014) diagnostic-procedure page](https://diagnostdata.com/porsche/cayenne/ii-2010-2014/remont/reset-procedures/maintenance-reminder-light-reset-procedures/maintenance/) publishes a concrete maintenance-light workflow: select **Instrument Cluster**, open **Maintenance/Repairs**, choose **Reset Service Interval**, tick the maintenance work performed, and select the engine variant. This is a useful exact-generation workflow lead for the maintenance-work selection relevant to an oil reset and for cluster routing; it does not explicitly identify an oil-only selector.
+
+The page is a vendor documentation aggregation, not a Porsche wire trace or a report from the owner's 2014 S V8. Its nearby maintenance-calculator discussion is explicitly V6-specific and is not transferred to the V8. No request bytes, protocol, identifier, session, adapter behavior or independent oil-only before/after proof is exposed, so BambooBD2 still adds no reset implementation or live request.
