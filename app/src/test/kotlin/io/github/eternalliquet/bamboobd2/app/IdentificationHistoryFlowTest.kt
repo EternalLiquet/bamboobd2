@@ -72,17 +72,20 @@ class IdentificationHistoryFlowTest {
             check(setLastModified(time))
         }
         val older = save("damaged private text", 1_700_000_000_000)
-        val recent = save(report, 1_700_086_400_000)
+        val withVersion = report.replace("ELM327 simulated", "ELM327 v1.5")
+        val recent = save(withVersion, 1_700_086_400_000)
         val guard = vm.experimentReuseRequired.value
         rule.onNodeWithText("Identification history").performScrollTo().performClick()
         waitFor("2 saved attempts · newest first")
         rule.onAllNodes(hasText("DEMO", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasText("ELM327", substring = true)).assertCountEquals(0)
         openEntry(older)
         waitFor("This report is unreadable or uses an unsupported format.")
         rule.onNodeWithText("damaged private text").assertDoesNotExist()
         back()
         openEntry(recent)
         waitFor("Synthetic rehearsal · v6")
+        rule.onNodeWithText("Reported scanner version · ELM327 v1.5").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("DEMO1234567").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("DEMO1234568").performScrollTo().assertIsDisplayed()
         val payload = "62 F1 87 44 45 4D 4F 31 32 33 34 35 36 37"
@@ -100,7 +103,7 @@ class IdentificationHistoryFlowTest {
         rule.onNodeWithText("Route A · Match").assertDoesNotExist()
         assertEquals(guard, vm.experimentReuseRequired.value)
         assertEquals(0, scanner.opens)
-        assertEquals(report, recent.readText())
+        assertEquals(withVersion, recent.readText())
         assertEquals(3, folder.listFiles()!!.size)
     }
 

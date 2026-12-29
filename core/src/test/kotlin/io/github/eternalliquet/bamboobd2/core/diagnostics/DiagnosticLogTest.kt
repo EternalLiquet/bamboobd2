@@ -29,6 +29,23 @@ class DiagnosticLogTest {
     private fun JsonObject.events(session: Int = 0) = this["sessions"]!!.jsonArray[session].jsonObject["events"]!!.jsonArray.map { it.jsonObject }
     private fun JsonObject.str(key: String) = (this[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
 
+    @Test fun scannerExchangeKeepsRecognizedVersionsAndAlertsButWithholdsUnknownText() {
+        val log = log()
+        val session = log.startSession("experiment", "scanner")
+        session.onWrite("ATI")
+        session.reply("ATI\rELM327 v1.5\r>")
+        session.onWrite("ATI")
+        session.reply("LV RESET\r>")
+        session.onWrite("ATI")
+        session.reply("ELM327 v1.5 private")
+        session.reply(" text\r>")
+        session.end("finished")
+        val report = exported(log)
+        val replies = report.events().filter { it.str("kind") == "exchange" }.map { it.str("reply") }
+        assertEquals(listOf("ATI\rELM327 v1.5\r>", "LV RESET\r>", "[WITHHELD:unrecognized ATI]\r>"), replies)
+        assertFalse(dir.listFiles()!!.any { it.isFile && it.readText().contains("private text") })
+    }
+
     @Test fun oneConnectionKeepsSetupIdentificationAndScanInOrderWithPartialAndErrorReplies() {
         val log = log()
         val s = log.startSession("vehicle", "VEEPEAK")

@@ -7,7 +7,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class IdentificationHistoryTest {
+    @Test fun invalidScannerReplyCannotValidateLaterPartNumbersInSavedReports() = runTest {
+        for (plan in IdentificationPlan.entries) {
+            val report = IdentificationExperiment.rehearse(plan).report()
+            for (label in listOf("OK", "LV RESET", "private text", "ELM327 v1.5 ALERT")) {
+                assertNull(label, IdentificationHistory.analyze(report.replace("ELM327 simulated", label)))
+            }
+        }
+    }
+
     private fun ExperimentResult.report() = """{"plan":"${recording.id}","experiment":""" + privateReport() + "}"
+
+    @Test fun displaysOnlyRecognizedSettledScannerVersionsAndKeepsStoppedAttempts() = runTest {
+        val plan = IdentificationPlan.B_ONLY
+        val rehearsal = IdentificationExperiment.rehearse(plan)
+        val raw = rehearsal.copy(recording = rehearsal.recording.copy(provenance = "RAW_CAPTURE", sourceTier = "capture"))
+        assertNull(IdentificationHistory.analyze(raw.report()))
+        val recorded = raw.report().replace("ELM327 simulated", "ELM327 v1.4b")
+        val valid = requireNotNull(IdentificationHistory.analyze(recorded))
+        assertEquals("ELM327 v1.4b", valid.scannerVersion)
+        assertEquals(14, valid.routes.single().byteCount)
+        assertNull(requireNotNull(IdentificationHistory.analyze(rehearsal.report())).scannerVersion)
+
+        for (response in listOf("LV RESET\r>", "ELM327 v1.5\r", "private text\r>")) {
+            val steps = raw.recording.steps.takeWhile { it.request != "ATI" } +
+                ReplayStep("ATI", listOf(ReplayChunk(1, response)))
+            val stopped = raw.copy(outcome = ExperimentOutcome.STOPPED, recording = raw.recording.copy(steps = steps),
+                requestAtMillis = raw.requestAtMillis.take(steps.size))
+            val review = requireNotNull(IdentificationHistory.analyze(stopped.report()))
+            assertNull(review.scannerVersion)
+            assertTrue(review.routes.single().setup.contains("ATI"))
+            assertNull(review.routes.single().byteCount)
+            assertFalse(review.toString().contains("private text"))
+        }
+    }
 
     private fun ExperimentResult.withRead(reply: String): ExperimentResult {
         val steps = recording.steps.takeWhile { it.request != IdentificationExperiment.RAW_REQUEST } +

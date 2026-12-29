@@ -1,5 +1,7 @@
 package io.github.eternalliquet.bamboobd2.core.diagnostics
 
+import io.github.eternalliquet.bamboobd2.core.protocol.elmVersion
+
 /** Conservative export redaction, including raw frames embedded in reader errors. */
 object DiagnosticRedactor {
     const val VIN = "[REDACTED:VIN]"
@@ -95,6 +97,10 @@ object DiagnosticRedactor {
             val f = frames[index]
             when {
                 part in listOf("\r", "\n", ">", VIN) || redactedPiece.matches(part) || withheldPiece.matches(part) || safeStatus(part, request) -> part
+                request == "ATI" && elmVersion(part.trim(' ')) == null -> {
+                    kinds += "scanner-text"
+                    "[WITHHELD:unrecognized ATI]"
+                }
                 f?.negative == true -> part
                 request?.startsWith("09") == true && request != "0900" -> {
                     kinds += "vin"; f?.let(::hidden) ?: ("[REDACTED:VIN response data, " + part.length + " characters]")

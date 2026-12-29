@@ -91,6 +91,11 @@ internal fun IdentificationHistoryScreen(archive: IdentificationArchive, onBack:
                     Text("This report is unreadable or uses an unsupported format.")
                 } else {
                     Text(details.outcome, style = MaterialTheme.typography.titleLarge)
+                    details.scannerVersion?.let { version ->
+                        Text("Reported scanner version · $version", style = MaterialTheme.typography.titleMedium)
+                        Text("This label cannot verify firmware or automatic flow control.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     details.note?.let { Text(it) }
                     details.routes.forEach { RoutePanel(it) }
                     if (details.routes.any { it.elapsedMillis != null }) {

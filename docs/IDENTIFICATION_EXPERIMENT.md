@@ -28,6 +28,10 @@ The [historical route source](https://github.com/dspl1236/PCM-Forge/blob/main/re
 
 Assume normal 11-bit ISO-TP at 500 kbit/s. On a separate, exclusively owned live connection, drain startup data for at most two seconds. Require a standalone prompt or 250 ms of quiet after complete lines. Stop on a partial line, malformed input or disconnect. Write each command with a carriage return, one at a time. Require an `OK` and prompt for every setup command except `ATI`, which must return an identification string and prompt.
 
+Both plans require one recognizable ELM327 version banner after the optional echo. For example, `ELM327 v1.5` passes. The check accepts one or two digits per version component, with an optional single revision letter. Extra lines, alerts, bare acknowledgments and unfamiliar banners stop the attempt at `ATI`, before any vehicle request. A different adapter may use a legitimate format that this check cannot recognize. The rehearsal placeholder is accepted only on the synthetic path.
+
+[Elm Electronics ELM327DSL, p. 19](https://elmelectronics.com/wp-content/uploads/2020/05/ELM327DSL.pdf#page=19) describes the product ID response. [Page 92](https://elmelectronics.com/wp-content/uploads/2020/05/ELM327DSL.pdf#page=92) documents `LV RESET` as a reset alert. Confidence is high for this reference device. The format check is an app policy. Compatible devices can imitate a banner, and a restart can produce the same text. A version string cannot establish firmware, uninterrupted setup or flow-control behavior.
+
 Shared setup, in order
 
 ```text
