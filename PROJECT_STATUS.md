@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-29 against [master at 2f05c86](https://github.com/EternalLiquet/bamboobd2/commit/2f05c865b1a0c5a3f932d486705d269f5e8a0492). Check [issues](https://github.com/EternalLiquet/bamboobd2/issues) and [pull requests](https://github.com/EternalLiquet/bamboobd2/pulls) for integration status.
+Updated 2026-12-29 against [master at d432ffc](https://github.com/EternalLiquet/bamboobd2/commit/d432ffc20d6ca0d3442d67dca3195fb7cc36b0ff). Check [issues](https://github.com/EternalLiquet/bamboobd2/issues) and [pull requests](https://github.com/EternalLiquet/bamboobd2/pulls) for integration status.
 
 ## Android interface
 
@@ -8,10 +8,10 @@ Updated 2026-12-29 against [master at 2f05c86](https://github.com/EternalLiquet/
 
 ## Identification and service work
 
-- [#83](https://github.com/EternalLiquet/bamboobd2/issues/83) hardens [offline service comparisons](docs/OFFLINE_DIAGNOSTICS.md). Response headers cannot supply counter values. Two sanitized files citing the same original cannot establish change.
-- [#82](https://github.com/EternalLiquet/bamboobd2/issues/82) adds a [B-only selection](docs/IDENTIFICATION_EXPERIMENT.md) so an incomplete A reply need not block a separate investigation of the stronger cluster candidate. Both routes remain unconfirmed. Actual Veepeak delivery still requires independent evidence.
-- [0.6 development · #79](https://github.com/EternalLiquet/bamboobd2/issues/79) adds a private [service journal](docs/SERVICE_JOURNAL.md) for manual dashboard readings, like-for-like comparisons and the outstanding evidence for automatic reads.
-- [0.5 development · #77](https://github.com/EternalLiquet/bamboobd2/issues/77) adds [offline identification history](docs/IDENTIFICATION_HISTORY.md), including setup outcomes, per-route transfer evidence and comparison with an independent part number. A related Porsche model supports investigating route B. Neither route has a verified 92A module identity.
+- [#83](https://github.com/EternalLiquet/bamboobd2/issues/83) is delivered by [PR #85](https://github.com/EternalLiquet/bamboobd2/pull/85), hardening [offline service comparisons](docs/OFFLINE_DIAGNOSTICS.md). Response headers cannot supply counter values. Two sanitized files citing the same original cannot establish change.
+- [#82](https://github.com/EternalLiquet/bamboobd2/issues/82) is delivered by [PR #84](https://github.com/EternalLiquet/bamboobd2/pull/84), adding a [B-only selection](docs/IDENTIFICATION_EXPERIMENT.md) so an incomplete A reply need not block a separate investigation of the stronger cluster candidate. Both routes remain unconfirmed. Actual Veepeak delivery still requires independent evidence.
+- [0.6 development · #79](https://github.com/EternalLiquet/bamboobd2/issues/79) is delivered by [PR #80](https://github.com/EternalLiquet/bamboobd2/pull/80), adding a private [service journal](docs/SERVICE_JOURNAL.md) for manual dashboard readings, like-for-like comparisons and the outstanding evidence for automatic reads.
+- [0.5 development · #77](https://github.com/EternalLiquet/bamboobd2/issues/77) is delivered by [PR #78](https://github.com/EternalLiquet/bamboobd2/pull/78), adding [offline identification history](docs/IDENTIFICATION_HISTORY.md), including setup outcomes, per-route transfer evidence and comparison with an independent part number. A related Porsche model supports investigating route B. Neither route has a verified 92A module identity.
 - Oil and inspection readings still require a verified module and field mapping [#58](https://github.com/EternalLiquet/bamboobd2/issues/58). Service reset remains unavailable.
 
 ## Reliability changes · [PR #76](https://github.com/EternalLiquet/bamboobd2/pull/76)
