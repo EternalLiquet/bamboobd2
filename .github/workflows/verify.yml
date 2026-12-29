@@ -40,17 +40,6 @@ jobs:
         env:
           BAMBOOBD2_PREVIEW_DIR: ${{ runner.temp }}/bamboo-previews
         run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:verifyNoForbiddenPermissions :app:assembleDebug --console=plain
-      - name: Inspect constructed layouts during design review
-        if: ${{ always() && github.event_name == 'pull_request' }}
-        run: |
-          for sample in home-light home-dark results-light results-dark; do
-            png="$RUNNER_TEMP/bamboo-previews/$sample.png"
-            if test -s "$png" && test "$(wc -c < "$png")" -lt 262144; then
-              echo "PreviewStart $sample"
-              base64 -w 1024 "$png"
-              echo "PreviewEnd $sample"
-            fi
-          done
       - name: Upload synthetic dashboard previews
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
