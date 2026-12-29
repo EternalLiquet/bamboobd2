@@ -251,9 +251,12 @@ class LiveReadTest {
         rule.onNodeWithText(entry).performClick()
         rule.waitUntil(5_000) {
             ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS)
-            rule.onAllNodes(hasText("Adapter protocol: 3: ISO 9141-2 (5 baud init), fixed setting")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasText("Scan failed: nothing was read")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Scan failed: nothing was read").performScrollTo()
+        rule.onAllNodes(hasText("BUS INIT", substring = true)).assertCountEquals(0)
+        rule.onNodeWithText("Show technical details").performScrollTo().performClick()
+        rule.onNodeWithText("Adapter protocol: 3: ISO 9141-2 (5 baud init), fixed setting").performScrollTo()
         rule.onNodeWithText("Code list not read (stored: adapter reported BUS INIT: ...ERROR)").performScrollTo()
         rule.onNodeWithText("Code list not read (pending: adapter reported BUS INIT: ...ERROR)").performScrollTo()
         rule.onNodeWithText("Supported-reading map not read: adapter reported BUS INIT: ...ERROR").performScrollTo()

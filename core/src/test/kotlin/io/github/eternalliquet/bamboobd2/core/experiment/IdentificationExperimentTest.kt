@@ -54,6 +54,15 @@ class IdentificationExperimentTest {
         }
     }
 
+    @Test fun shortPositiveReplyNeverCompletesTheFixedPartNumberRead() = runTest {
+        val script = ExperimentScript("793 04 62 F1 87 41 00 00 00\r>")
+        val result = IdentificationExperiment.run(script, testScheduler.timeSource)
+        assertEquals(ExperimentOutcome.STOPPED, result.outcome)
+        assertEquals("The scanner returned a shorter reply than expected (4/14 bytes).", result.summary)
+        assertFalse(result.explanation.contains("Complete F187"))
+        assertEquals(1, script.writes.count { it == IdentificationExperiment.RAW_REQUEST })
+    }
+
     @Test fun unsupportedFlowControlStopsBeforeTheAffectedRead() = runTest {
         for (reject in listOf("ATFCSH729", "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATFCSH714")) {
             val t = ExperimentScript(reject = reject)
@@ -175,7 +184,7 @@ class IdentificationExperimentTest {
         }
     }
     @Test fun missingPromptStopsAtTwoSecondsAndPendingCannotRestartFiveSeconds() = runTest {
-        for ((reply, deadline) in listOf("793 04 62 F1 87 41 00 00 00\r" to 2000L, "793 03 7F 22 78 00 00 00 00\r" to 5000L)) {
+        for ((reply, deadline) in listOf(first + rest.dropLast(1) to 2000L, "793 03 7F 22 78 00 00 00 00\r" to 5000L)) {
             val start = testScheduler.currentTime
             val t = ExperimentScript(reply, stallAfter = true)
             assertEquals(ExperimentOutcome.STOPPED, IdentificationExperiment.run(t, testScheduler.timeSource).outcome)
@@ -191,7 +200,7 @@ class IdentificationExperimentTest {
         assertTrue(result.explanation.contains("Pending/incomplete"))
         assertEquals(5000L, testScheduler.currentTime - start)
         assertEquals(1, repeating.writes.count { !it.startsWith("AT") })
-        val final = ExperimentScript("793 03 7F 22 78 00 00 00 00\r793 04 62 F1 87 41 00 00 00\r>")
+        val final = ExperimentScript("793 03 7F 22 78 00 00 00 00\r" + first + rest)
         assertEquals(ExperimentOutcome.OBSERVED, IdentificationExperiment.run(final, testScheduler.timeSource).outcome)
     }
     @Test fun cancellationInSettlingGapNeverConfiguresB() = runTest {
@@ -237,6 +246,15 @@ class IdentificationExperimentTest {
         assertTrue(result.privateReport().contains("preflightChunks"))
         assertFalse(result.explanation.contains("Synthetic"))
     }
+    @Test fun liveStartupDisconnectIsReportedBeforeAnyWrite() = runTest {
+        val transport = ExperimentLiveSentinel(ExperimentScript())
+        val result = IdentificationExperiment.runLive(transport, testScheduler.timeSource)
+        assertEquals(ExperimentOutcome.STOPPED, result.outcome)
+        assertEquals("The scanner disconnected.", result.summary)
+        assertEquals(0, transport.writes)
+        assertTrue(result.recording.steps.isEmpty())
+    }
+
     @Test fun liveUnsettledStartupNeverWritesAndRetainsEvidence() = runTest {
         for (initial in listOf(listOf("OK>"), listOf(">junk"), listOf("unfinished"))) {
             val transport = ExperimentLiveSentinel(ExperimentScript(), initial, stall = true)
@@ -276,13 +294,15 @@ class IdentificationExperimentTest {
         withTimeoutOrNull(10) { IdentificationExperiment.run(ExperimentStall(), testScheduler.timeSource) { last = it } }
         assertEquals(ExperimentOutcome.CANCELLED, last!!.outcome)
         val start = testScheduler.currentTime
-        assertEquals(ExperimentOutcome.STOPPED, IdentificationExperiment.run(ExperimentStall(), testScheduler.timeSource).outcome)
+        val timeout = IdentificationExperiment.run(ExperimentStall(), testScheduler.timeSource)
+        assertEquals(ExperimentOutcome.STOPPED, timeout.outcome)
+        assertEquals("The scanner timed out.", timeout.summary)
         assertEquals(2000L, testScheduler.currentTime - start)
     }
 }
 
 private class ExperimentScript(
-    private val replyA: String = "793 04 62 F1 87 41 00 00 00\r>",
+    private val replyA: String = "793 10 0E 62 F1 87 54 45 53\r793 21 54 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r>",
     private val delayedEnd: String? = null,
     private val reject: String? = null,
     private val setupReply: String = "OK\r>",
@@ -306,7 +326,7 @@ private class ExperimentScript(
             request.text == "ATI" -> "ELM327 simulated\r>"
             request.kind == Request.Kind.ADAPTER -> setupReply
             reads++ == 0 -> replyA
-            else -> "77E 04 62 F1 87 42 00 00 00\r>"
+            else -> "77E 10 0E 62 F1 87 54 45 53\r77E 21 54 31 32 33 34 35 36\r77E 22 38 00 00 00 00 00 00\r>"
         }
         val text = (if (echo) request.text + "\r\n" else "") + body
         if (split && text.isNotEmpty()) text.forEach { queue.add(byteArrayOf(it.code.toByte())) }

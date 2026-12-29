@@ -141,7 +141,7 @@ object IdentificationExperiment {
                 var textInLine = false
                 while (true) {
                     val chunk = withTimeoutOrNull(250L) {
-                        transport.read() ?: throw ExperimentStop("Disconnected before startup handshake; no bytes sent.")
+                        transport.read() ?: throw ExperimentStop("Disconnected before startup handshake; no bytes sent.", "The scanner disconnected.")
                     } ?: run {
                         if (textInLine) throw ExperimentStop("Partial startup line; no bytes sent.")
                         return@withTimeout
@@ -232,7 +232,7 @@ object IdentificationExperiment {
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val remaining = deadline - start.elapsedNow().inWholeMilliseconds
-                if (remaining <= 0) throw ExperimentStop("Deadline without terminal prompt at $command")
+                if (remaining <= 0) throw ExperimentStop("Deadline without terminal prompt at $command", "The scanner timed out.")
                 val chunk = withTimeout(remaining) { transport.read() }
                     ?: throw ExperimentStop("Disconnected before terminal prompt at $command", "The scanner disconnected.")
                 retainRead(chunk)
@@ -347,9 +347,11 @@ object IdentificationExperiment {
             }
             else -> throw ExperimentStop("Unsolicited consecutive/flow-control frame")
         }
-        if (payload.take(3) == listOf(0x62, 0xf1, 0x87) && payload.size > 3) {
-            return if (announced != null) FrameResult("Incomplete F187 transfer: 6/14 payload bytes retained.", firstPayload = payload)
-            else FrameResult(identityDescription(payload))
+        if (payload.take(3) == listOf(0x62, 0xf1, 0x87)) {
+            if (announced == null) throw ExperimentStop(
+                "Unexpected single-frame F187 reply. Received ${payload.size}/14 payload bytes. No retry.",
+                "The scanner returned a shorter reply than expected (${payload.size}/14 bytes).")
+            return FrameResult("Incomplete F187 transfer: 6/14 payload bytes retained.", firstPayload = payload)
         }
         if (announced == null && payload.size == 3 && payload.take(2) == listOf(0x7f, 0x22)) {
             return when (payload[2]) {
@@ -388,7 +390,7 @@ internal class IdentificationRehearsalTransport : AdapterTransport {
             request.text == "ATI" -> "ELM327 simulated\r>"
             request.kind == Request.Kind.ADAPTER -> "OK\r>"
             responder == "793" -> "793 10 0E 62 F1 87 44 45 4D\r793 21 4F 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r>"
-            else -> "77E 04 62 F1 87 41 00 00 00\r>"
+            else -> "77E 10 0E 62 F1 87 44 45 4D\r77E 21 4F 31 32 33 34 35 36\r77E 22 38 00 00 00 00 00 00\r>"
         }
         pending.add(reply.toByteArray(Charsets.US_ASCII))
     }

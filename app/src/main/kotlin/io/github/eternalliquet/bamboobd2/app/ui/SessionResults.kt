@@ -7,7 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -17,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import io.github.eternalliquet.bamboobd2.app.R
 import io.github.eternalliquet.bamboobd2.core.model.DtcKind
 import io.github.eternalliquet.bamboobd2.core.protocol.Mode01Catalog
+import io.github.eternalliquet.bamboobd2.core.model.Provenance
 import io.github.eternalliquet.bamboobd2.core.model.Reading
 import io.github.eternalliquet.bamboobd2.core.model.ReadingResult
 import io.github.eternalliquet.bamboobd2.core.model.ScanStatus
@@ -34,16 +40,33 @@ import java.util.Date
 @Composable
 fun SessionResults(record: SessionRecord, showStatus: Boolean, showReadings: Boolean = true) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        var details by remember(record.id) { mutableStateOf(false) }
         if (showStatus) {
             Text(statusText(record), style = MaterialTheme.typography.titleMedium)
-            // The protocol the adapter reported (ATDPN), as the reader recorded it.
-            record.events.lastOrNull { it.kind == ElmObdReader.PROTOCOL_NOTE }?.let {
-                Text(stringResource(R.string.protocol_line, it.detail), style = MaterialTheme.typography.bodyMedium)
+            val stopped = record.outcome == SessionOutcome.FAILED || record.outcome == SessionOutcome.DISCONNECTED
+            if (record.provenance == Provenance.LIVE && (stopped || record.scanStatus == ScanStatus.FAILED)) {
+                Text(stringResource(R.string.scan_check_connection), style = MaterialTheme.typography.bodyMedium)
             }
-            // Why a session stopped, as the reader reported it.
-            if (record.outcome == SessionOutcome.FAILED || record.outcome == SessionOutcome.DISCONNECTED) {
-                record.events.lastOrNull()?.detail?.takeIf { it.isNotEmpty() }?.let {
-                    Text(stringResource(R.string.stop_reason, it), style = MaterialTheme.typography.bodyMedium)
+            // Reader reasons can contain adapter replies. Keep them opt-in on both new and saved scans.
+            val protocol = record.events.lastOrNull { it.kind == ElmObdReader.PROTOCOL_NOTE }?.detail
+            val reason = record.events.lastOrNull()?.detail?.takeIf { stopped && it.isNotBlank() }
+            val notes = record.events.mapNotNull { event ->
+                val label = when (event.kind) {
+                    SessionController.CODES_NOT_READ -> R.string.reason_codes_not_read
+                    SessionController.CODES_INCOMPLETE -> R.string.reason_codes_incomplete
+                    ElmObdReader.SUPPORTED_PIDS_UNKNOWN -> R.string.reason_map_not_read
+                    else -> return@mapNotNull null
+                }
+                label to event.detail
+            }
+            if (protocol != null || reason != null || notes.isNotEmpty() || record.readings.any { it.result is ReadingResult.Failed }) {
+                TextButton(onClick = { details = !details }) {
+                    Text(stringResource(if (details) R.string.vc_details_hide else R.string.vc_details_show))
+                }
+                if (details) {
+                    protocol?.let { Text(stringResource(R.string.protocol_line, it), style = MaterialTheme.typography.bodyMedium) }
+                    reason?.let { Text(stringResource(R.string.stop_reason, it), style = MaterialTheme.typography.bodyMedium) }
+                    notes.forEach { (label, note) -> Text(stringResource(label, note), style = MaterialTheme.typography.bodyMedium) }
                 }
             }
         }
@@ -59,16 +82,6 @@ fun SessionResults(record: SessionRecord, showStatus: Boolean, showReadings: Boo
             record.allCodesRead -> if (record.dtcs.isEmpty()) Text(stringResource(R.string.no_codes), style = MaterialTheme.typography.bodyLarge)
             record.dtcs.isEmpty() && record.dtcKindsRead.isEmpty() -> Text(stringResource(R.string.not_read), style = MaterialTheme.typography.bodyLarge)
             else -> Text(stringResource(R.string.codes_incomplete), style = MaterialTheme.typography.bodyLarge)
-        }
-        // Why a list or the supported-reading map wasn't read, as the reader recorded it.
-        record.events.forEach { event ->
-            val reason = when (event.kind) {
-                SessionController.CODES_NOT_READ -> R.string.reason_codes_not_read
-                SessionController.CODES_INCOMPLETE -> R.string.reason_codes_incomplete
-                ElmObdReader.SUPPORTED_PIDS_UNKNOWN -> R.string.reason_map_not_read
-                else -> null
-            }
-            reason?.let { Text(stringResource(it, event.detail), style = MaterialTheme.typography.bodyMedium) }
         }
 
         if (!showReadings) return@Column
@@ -110,7 +123,8 @@ fun SessionResults(record: SessionRecord, showStatus: Boolean, showReadings: Boo
                     ReadingResult.Unsupported -> stringResource(R.string.unsupported)
                     ReadingResult.UnknownCapability -> stringResource(R.string.unknown_capability)
                     ReadingResult.NoData -> stringResource(R.string.no_data)
-                    is ReadingResult.Failed -> stringResource(R.string.reading_failed, result.reason)
+                    is ReadingResult.Failed -> if (details) stringResource(R.string.reading_failed, result.reason)
+                        else stringResource(R.string.compare_failed)
                     null -> stringResource(R.string.not_read)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -126,10 +140,7 @@ fun SessionResults(record: SessionRecord, showStatus: Boolean, showReadings: Boo
             }
             // A functional request may get a value from one ECU and silence from another.
             // Only show a missing responder when its own map positively advertised this PID.
-            if (forPid.isNotEmpty()) responders.filter { ecu ->
-                record.supportedPids.capability(pid.pid, ecu).capability == Capability.SUPPORTED_AND_DECODABLE &&
-                    forPid.none { (it.result as? ReadingResult.Value)?.ecu == ecu }
-            }.forEach { ecu ->
+            record.missingResponders(pid.pid).forEach { ecu ->
                 Text(stringResource(R.string.sensor_missing_ecu, stringResource(mode01LabelId(pid.pid)), ecu),
                     style = MaterialTheme.typography.bodySmall)
             }

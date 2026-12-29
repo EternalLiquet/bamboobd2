@@ -128,6 +128,7 @@
     <string name="status_partial">Partial results</string>
     <string name="protocol_line">Adapter protocol: %1$s</string>
     <string name="status_cancelled_nothing">Cancelled: nothing was read</string>
+    <string name="scan_check_connection">Check the ignition and scanner connection before starting another scan.</string>
     <string name="status_failed_nothing">Scan failed: nothing was read</string>
     <string name="status_disconnected_nothing">Disconnected: nothing was read. Not reconnected.</string>
     <string name="reason_codes_not_read">Code list not read (%1$s)</string>

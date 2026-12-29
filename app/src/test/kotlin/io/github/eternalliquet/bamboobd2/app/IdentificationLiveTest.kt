@@ -55,7 +55,7 @@ class IdentificationLiveTest {
                     command.startsWith("AT") -> "OK\r>"
                     command == "0322F18700000000" && multiFrame ->
                         "$responder 10 0E 62 F1 87 54 45 53\r$responder 21 54 31 32 33 34 35 36\r$responder 22 37 00 00 00 00 00 00\r>"
-                    command == "0322F18700000000" -> "$responder 04 62 F1 87 41 00 00 00\r>"
+                    command == "0322F18700000000" -> "NO DATA\r>"
                     else -> error("Unexpected command: $command")
                 }
                 pipe.write(reply.toByteArray()); pipe.flush()

@@ -73,6 +73,9 @@ object SessionSummary {
                         else "; captured ${formatTime(reading.atMillis)}"
                     appendLine("$label (PID ${code}): $result$captured")
                 }
+                record.missingResponders(code).forEach { ecu ->
+                    appendLine("$label (PID $code): No value (${responder(ecu)})")
+                }
             }
             appendLine()
             append("Generic engine/emissions observations only. This is not a diagnosis or proof of vehicle health.")

@@ -189,6 +189,19 @@ data class SessionRecord(
     val allCodesRead: Boolean
         get() = DtcKind.STORED in dtcKindsRead && DtcKind.PENDING in dtcKindsRead
 
+    /** Only expect a reply when this PID was requested and the responder advertised it. */
+    fun missingResponders(pid: String): List<String> {
+        val map = supportedPids as? SupportedPids.Known ?: return emptyList()
+        val rows = readings.filter { it.pid == pid }
+        if (rows.none { it.result != ReadingResult.Unsupported && it.result != ReadingResult.UnknownCapability }) {
+            return emptyList()
+        }
+        return map.pages.mapNotNull { it.ecu }.distinct().filter { ecu ->
+            map.capability(pid, ecu).capability == Capability.SUPPORTED_AND_DECODABLE &&
+                rows.none { (it.result as? ReadingResult.Value)?.ecu == ecu }
+        }.sorted()
+    }
+
     /** Computed on reopen too, so historical snapshots need no migration. */
     val scanStatus: ScanStatus?
         get() = when (outcome) {
@@ -201,6 +214,7 @@ data class SessionRecord(
                 readNothing -> ScanStatus.FAILED
                 !allCodesRead || supportedPids !is SupportedPids.Known || !supportedPids.complete -> ScanStatus.PARTIAL
                 readings.any { it.result is ReadingResult.Failed || it.result == ReadingResult.NoData } -> ScanStatus.PARTIAL
+                readings.map { it.pid }.distinct().any { missingResponders(it).isNotEmpty() } -> ScanStatus.PARTIAL
                 else -> ScanStatus.COMPLETE
             }
         }

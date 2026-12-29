@@ -95,7 +95,7 @@ class ReplayFlowTest {
         rule.onNodeWithText("Control module voltage · 7E8: Supported by this responder").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Control module voltage · 7E8: Requested, but no value arrived").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("40 % (7E8)").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Reason: synthetic stop").performScrollTo().assertIsDisplayed()
+        showReason("Reason: synthetic stop")
     }
 
     @Test
@@ -133,7 +133,7 @@ class ReplayFlowTest {
         startReplay("No reply to coolant temperature")
         banner("REPLAY — scripted adapter data, not a live scan")
         rule.onNodeWithText("Stopped by an error: partial results").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Reason: no_response: no prompt after '0105' (PID 05)").performScrollTo().assertIsDisplayed()
+        showReason("Reason: no_response: no prompt after '0105' (PID 05)")
         rule.onNodeWithText("50.2 % (7E8)").performScrollTo().assertIsDisplayed()
 
         rule.onNodeWithText("Save").performScrollTo().performClick()
@@ -143,9 +143,14 @@ class ReplayFlowTest {
         val entry = "REPLAY · replay:no-response · Stopped by an error: partial results"
         rule.waitUntil(5_000) { rule.onAllNodes(hasText(entry)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText(entry).performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasText("Reason: no_response: no prompt after '0105' (PID 05)")).fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("Show technical details")
+        showReason("Reason: no_response: no prompt after '0105' (PID 05)")
+    }
+
+    private fun showReason(reason: String) {
+        rule.onAllNodes(hasText(reason)).assertCountEquals(0)
+        rule.onNodeWithText("Show technical details").performScrollTo().performClick()
+        rule.onNodeWithText(reason).performScrollTo().assertIsDisplayed()
     }
 
     // Where the app's ViewModel stores sessions, emptied first. Under Robolectric it can differ
@@ -264,6 +269,6 @@ class ReplayFlowTest {
     fun disconnectIsShownAsDisconnectedWithoutReconnecting() {
         startReplay("Disconnect during stored codes")
         rule.onNodeWithText("Disconnected: partial results. Not reconnected.").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Reason: disconnected: during stored codes").performScrollTo().assertIsDisplayed()
+        showReason("Reason: disconnected: during stored codes")
     }
 }
