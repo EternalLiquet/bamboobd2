@@ -30,6 +30,7 @@ internal class ClusterReadSession(plan: IdentificationPlan) {
     private var sequence = 1
     private var frames = 0
     private var noData = false
+    private var continuationFailure: String? = null
     private var echoed = false
 
     /** The only frame that may be sent now, or null when every read has ended. */
@@ -114,7 +115,15 @@ internal class ClusterReadSession(plan: IdentificationPlan) {
                 stop("The reported part number is not a $CLUSTER_PREFIX instrument-cluster number. Service records not requested.")
             return advance()
         }
-        if (continuing) stop("Incomplete transfer after flow control: ${r.payload.size}/${r.expected} bytes")
+        if (continuing) {
+            val reason = when {
+                noData -> "The scanner reported NO DATA after flow control."
+                frames == 0 -> "The scanner returned an empty prompt after flow control."
+                else -> "The scanner ended the transfer before all remaining frames arrived."
+            }
+            continuationFailure = reason
+            stop(reason)
+        }
         if (r.expected != null) {
             continuing = true
             next = flowControl
@@ -141,7 +150,10 @@ internal class ClusterReadSession(plan: IdentificationPlan) {
     /** Counts only. Never include identifier text or record bytes here. */
     fun progress(): String = records.filter { it.expected != null || it.rejection != null }
         .joinToString(" ") { r ->
-            if (!r.settled) return@joinToString "${r.label} ${r.payload.size}/${r.expected ?: "?"} bytes. Incomplete exchange."
+            if (!r.settled) {
+                val reason = continuationFailure ?: "Incomplete exchange."
+                return@joinToString "${r.label} ${r.payload.size}/${r.expected ?: "?"} bytes. $reason"
+            }
             r.rejection?.let { "${r.label} rejected (${hex(it)})." } ?: "${r.label} ${r.payload.size}/${r.expected} bytes."
         }.ifEmpty {
             when {

@@ -106,6 +106,24 @@ class ClusterReadTest {
         assertNull(IdentificationHistory.analyze(edited.report()))
     }
 
+    @Test fun hostContinuationDistinguishesNoDataFromAnEmptyPromptWithoutRetrying() = runTest {
+        val hostFc = "30020A0000000000"
+        for ((reply, reason) in listOf("NO DATA\r>" to "NO DATA", ">" to "empty prompt",
+            "77E 21 39 32 30 39 30 31 42\r>" to "before all remaining frames")) {
+            val script = ClusterScript(good + (hostFc to listOf(reply)), testScheduler.timeSource)
+            val run = IdentificationExperiment.run(script, testScheduler.timeSource, IdentificationPlan.B_HOST)
+            assertEquals(ExperimentOutcome.STOPPED, run.outcome)
+            assertEquals(setup + listOf(read("F187"), hostFc), script.writes)
+            val count = if (reply.startsWith("77E")) 13 else 6
+            assertTrue(run.summary.contains("$count/14 bytes"))
+            assertTrue(run.summary.contains(reason))
+            val route = requireNotNull(IdentificationHistory.analyze(run.report())).routes.single()
+            assertTrue(route.result.contains(reason))
+            assertEquals(count, route.byteCount)
+            assertNull(route.partNumber)
+        }
+    }
+
     @Test fun noPollingAfterPendingAndNoRetryEvenOnSilence() = runTest {
         val script = ClusterScript(good + (read("F187") to listOf(pendingReply)), testScheduler.timeSource)
         val pending = run(script, testScheduler.timeSource)
