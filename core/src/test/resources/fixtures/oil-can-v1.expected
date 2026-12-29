@@ -1,0 +1,6 @@
+Oil history search | 1 sample | configured 681/689
+Reported history: Single observation. Change unknown.
+Non-overlapping mileage/date combinations: 1
+km | 22/D111 | offset 4 | 3 bytes BE x1 km | response lines 8-11
+date | 22/D112 | offset 3 | YMD binary (2000) | response lines 13
+Hypotheses only. No verified module, field definition or reset.
