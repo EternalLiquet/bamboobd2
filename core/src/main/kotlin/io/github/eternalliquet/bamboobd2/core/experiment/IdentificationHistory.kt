@@ -101,7 +101,11 @@ object IdentificationHistory {
         try {
             run.preflightChunks.forEach { chunk -> chunk.text.forEach { lines.isBoundary(it) } }
         } catch (_: IdentificationExperiment.ExperimentStop) {
-            return null
+            // Startup retains a chunk before checking its lines. A stop here permits no later writes.
+            if (run.outcome != ExperimentOutcome.STOPPED || steps.isNotEmpty()) return null
+            return IdentificationReview(data.plan, version, synthetic, outcome, plan.routes.map { route ->
+                RouteEvidence(route.name, route.responder, "Setup not attempted", "Not attempted")
+            }, "Startup exceeded the line limit before any command was attempted.")
         }
         val evidence = mutableListOf<RouteEvidence>()
         var index = 0

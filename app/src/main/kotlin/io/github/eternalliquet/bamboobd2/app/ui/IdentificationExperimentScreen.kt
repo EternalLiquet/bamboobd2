@@ -145,7 +145,15 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
                         }
                     }
                     val both = plan == IdentificationPlan.BOTH
-                    Text(if (both) "The app tries A first. An incomplete reply stops the test before B."
+                    // Always present the precise vehicle request and destinations before confirmation.
+                    // The longer setup preview also lists the scanner configuration and stop rules.
+                    BambooPanel {
+                        Text("Part number · F187", style = MaterialTheme.typography.titleMedium)
+                        Text(IdentificationExperiment.RAW_REQUEST, fontFamily = FontFamily.Monospace)
+                        if (both) Text("A · 729 → 793 · once")
+                        Text("B · 714 → 77E · once")
+                    }
+                    Text(if (both) "The app tries A first. If a multipart reply starts but does not finish, the test stops before B."
                         else "The app tries B once. It skips A entirely.")
                     Text("The scanner can automatically request more data for every accepted first frame before the app checks it. The app cannot limit how many of those messages the scanner sends.")
                     TextButton(onClick = { showPlan = !showPlan }) {

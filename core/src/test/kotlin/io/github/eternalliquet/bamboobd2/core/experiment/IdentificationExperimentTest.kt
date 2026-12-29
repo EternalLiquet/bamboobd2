@@ -343,6 +343,30 @@ class IdentificationExperimentTest {
         assertTrue(result.recording.steps.isEmpty())
     }
 
+    @Test fun historyPreservesSelectedPlanWhenPreflightExceedsLineLimit() = runTest {
+        val noise = listOf("\r".repeat(256), "\r")
+        for (plan in IdentificationPlan.entries) {
+            val transport = ExperimentLiveSentinel(ExperimentScript(), noise, stall = true)
+            val result = IdentificationExperiment.runLive(transport, testScheduler.timeSource, plan)
+            assertEquals(ExperimentOutcome.STOPPED, result.outcome)
+            assertEquals(0, transport.writes)
+            assertEquals(noise, result.preflightChunks.map { it.text })
+            fun review(r: ExperimentResult) = IdentificationHistory.analyze(
+                """{"plan":"${plan.id}","experiment":""" + r.privateReport() + "}"
+            )
+            val history = requireNotNull(review(result))
+            assertEquals(plan.id, history.planId)
+            assertEquals(if (plan == IdentificationPlan.B_ONLY) listOf("B") else listOf("A", "B"),
+                history.routes.map { it.route })
+            assertTrue(history.routes.all { it.result == "Not attempted" && it.byteCount == null })
+            assertTrue(history.note.orEmpty().contains("line limit"))
+            assertNull(review(result.copy(outcome = ExperimentOutcome.OBSERVED)))
+            assertNull(review(result.copy(requestAtMillis = listOf(0L))))
+            val later = IdentificationExperiment.rehearse(plan)
+            assertNull(review(later.copy(preflightChunks = result.preflightChunks, outcome = ExperimentOutcome.STOPPED)))
+        }
+    }
+
     @Test fun liveUnsettledStartupNeverWritesAndRetainsEvidence() = runTest {
         for (plan in IdentificationPlan.entries) {
             for (initial in listOf(listOf("OK>"), listOf(">junk"), listOf("unfinished"))) {

@@ -1,6 +1,7 @@
 package io.github.eternalliquet.bamboobd2.app
 
 import android.app.Application
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -137,11 +138,16 @@ class VehicleStartupFlowTest {
         val start = "Connect and run B only"
         click("Open experiment")
         rule.onNodeWithText(both).assertIsSelected()
+        rule.onNodeWithText(IdentificationExperiment.RAW_REQUEST).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("A · 729 → 793 · once").assertExists()
+        rule.onNodeWithText("B · 714 → 77E · once").assertExists()
         click("Review exact requests and setup")
         rule.onNodeWithText(IdentificationExperiment.preview()).assertExists()
         consent().performClick()
         rule.onNodeWithText("Connect and run A then B").assertIsEnabled()
         click(single)
+        rule.onNodeWithText("A · 729 → 793 · once").assertDoesNotExist()
+        rule.onNodeWithText("B · 714 → 77E · once").assertExists()
         rule.onNodeWithText(IdentificationExperiment.preview(IdentificationPlan.B_ONLY)).assertExists()
         rule.onNodeWithText(IdentificationExperiment.preview()).assertDoesNotExist()
         consent().assertIsOff().performClick()
