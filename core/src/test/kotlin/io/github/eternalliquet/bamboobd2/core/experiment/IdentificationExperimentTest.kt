@@ -13,7 +13,7 @@ class IdentificationExperimentTest {
             "ELM327 v1.5\rOK", "ELM327 v1.5\rELM327 v1.5", "private text", "ELM327 simulated")
         for (plan in IdentificationPlan.entries) for (line in bad) {
             val script = ExperimentScript(identification = line, split = true, echo = true)
-            val result = IdentificationExperiment.runLive(ExperimentLiveSentinel(script), testScheduler.timeSource, plan)
+            val result = IdentificationExperiment.runLive(ExperimentLiveSentinel(script, listOf(">")), testScheduler.timeSource, plan)
             assertEquals("$line in $plan", ExperimentOutcome.STOPPED, result.outcome)
             assertEquals(listOf("ATPC", "ATD", "ATM0", "ATI"), script.writes)
             assertTrue(result.requiresAdapterPowerCycle)
@@ -24,7 +24,7 @@ class IdentificationExperimentTest {
     @Test fun versionReplyMayBeEchoedAndSplitAcrossChunks() = runTest {
         for (label in listOf("ELM327 v1.5", "ELM327 v1.4b", "elm327 V2.3", "ELM327  v1.5")) {
             val script = ExperimentScript(identification = label, split = true, echo = true)
-            val result = IdentificationExperiment.runLive(ExperimentLiveSentinel(script), testScheduler.timeSource)
+            val result = IdentificationExperiment.runLive(ExperimentLiveSentinel(script, listOf(">")), testScheduler.timeSource)
             assertEquals(label, ExperimentOutcome.OBSERVED, result.outcome)
             assertEquals(IdentificationExperiment.commands, script.writes)
         }
