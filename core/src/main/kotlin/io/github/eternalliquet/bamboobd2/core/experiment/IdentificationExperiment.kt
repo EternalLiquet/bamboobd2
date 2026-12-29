@@ -254,7 +254,7 @@ object IdentificationExperiment {
                     }
                 }
                 if (prompt) {
-                    val final = reply.finish()
+                    val final = reply.finish(synthetic = !live)
                     if (!vehicle) return final.description
                     routeSummaries += "Read $attemptedFrames: ${final.summary}"
                     currentEvidence = null
@@ -352,10 +352,10 @@ object IdentificationExperiment {
             }
         }
 
-        fun finish(): FrameResult {
+        fun finish(synthetic: Boolean): FrameResult {
             if (responder == null) {
-                validateAdapter(command, adapterLines)
-                return FrameResult("Adapter accepted $command")
+                val version = validateAdapter(command, adapterLines, synthetic)
+                return FrameResult("Adapter accepted $command", scannerVersion = version)
             }
             if (assembly.isNotEmpty() && assembly.size != 14)
                 throw ExperimentStop("Prompt before complete F187 transfer. No retry.",
@@ -369,6 +369,7 @@ object IdentificationExperiment {
         val summary: String = "Part-number reply received. Module unverified.",
         val pending: Boolean = false,
         val firstPayload: List<Int>? = null,
+        val scannerVersion: String? = null,
     )
 
     /** Raw CAN lines only: explicit 11-bit ID, no DLC digit, PCI included. */
@@ -424,12 +425,19 @@ object IdentificationExperiment {
         throw ExperimentStop("Mismatched service/identifier or malformed reply")
     }
 
-    private fun validateAdapter(command: String, lines: List<String>) {
+    // A version banner is self-reported. It does not establish firmware or flow-control support.
+    private val banner = Regex("""ELM327 +v([0-9]{1,2}\.[0-9]{1,2}[a-z]?)""", RegexOption.IGNORE_CASE)
+
+    private fun validateAdapter(command: String, lines: List<String>, synthetic: Boolean): String? {
         val value = lines.singleOrNull() ?: throw ExperimentStop("Unexpected adapter response at $command")
-        val valid = if (command == "ATI") value.length in 1..128 && value != "?" &&
-            !Regex("ERROR|NO DATA|SEARCHING|BUS INIT|STOPPED|BUFFER|UNABLE", RegexOption.IGNORE_CASE).containsMatchIn(value)
-        else value == "OK"
-        if (!valid) throw ExperimentStop("Adapter precondition failed at $command", "The scanner rejected the required setup.")
+        if (command == "ATI") {
+            if (synthetic && value == "ELM327 simulated") return null
+            val match = banner.matchEntire(value.takeIf { it.length <= 128 }.orEmpty())
+                ?: throw ExperimentStop("Unrecognized identification reply at ATI", "Scanner version unrecognized. Setup stopped.")
+            return "ELM327 v" + match.groupValues[1]
+        }
+        if (value != "OK") throw ExperimentStop("Adapter precondition failed at $command", "The scanner rejected the required setup.")
+        return null
     }
 
     suspend fun rehearse(

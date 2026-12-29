@@ -53,7 +53,7 @@ class IdentificationLiveTest {
                 val command = line.toString(); line.setLength(0)
                 if (command == "ATCRA77E") responder = "77E"
                 val reply = when {
-                    command == "ATI" -> "ELM327 constructed\r>"
+                    command == "ATI" -> "ELM327 v1.5\r>"
                     command == "AT@1" -> "OBDII to RS232 Interpreter\r>"
                     command == "ATRV" -> "12.6V\r>"
                     command.startsWith("AT") -> "OK\r>"
@@ -160,6 +160,7 @@ class IdentificationLiveTest {
         assertEquals(plan.id, JSONObject(report).getString("plan"))
         val review = requireNotNull(IdentificationHistory.analyze(report))
         assertEquals(7, review.planVersion)
+        assertEquals("ELM327 v1.5", review.scannerVersion)
         assertEquals("B", review.routes.single().route)
         assertEquals("TEST1234567", review.routes.single().partNumber)
         assertTrue(vm(p).experimentReuseRequired.value)
