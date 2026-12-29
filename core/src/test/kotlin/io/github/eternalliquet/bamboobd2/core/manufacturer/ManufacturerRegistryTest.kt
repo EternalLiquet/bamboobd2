@@ -74,6 +74,11 @@ class ManufacturerRegistryTest {
         assertTrue(oil.reason.contains("Porsche Cars North America"))
         assertTrue(oil.reason.contains("not Cayenne"))
         assertTrue(oil.reason.contains("separate 6SpeedOnline reports"))
+        assertTrue(oil.reason.contains("Service"))
+        assertTrue(oil.reason.contains("Interm. service"))
+        assertTrue(oil.reason.contains("Oil change"))
+        assertTrue(oil.reason.contains("Cayenne 92A diagnostic tree"))
+        assertTrue(oil.reason.contains("Instrument cluster"))
         assertTrue(confirmed.capabilities.single { it.definition.id == "porsche.service-reset" }
             .reason.contains("never resets"))
     }
