@@ -2,7 +2,7 @@
 
 ## Capability stages
 
-1. **Default development scope:** analyze authorized, sanitized captures offline. Agents do not operate adapters or vehicles as part of ordinary software work.
+1. **Default development scope.** Build and test diagnostic prototypes offline using simulations and authorized, sanitized captures. Simulations can test software behavior but cannot verify vehicle support. Agents do not operate adapters or vehicles as part of ordinary software work.
 2. **Separately scoped owner-operated reads:** generic Bluetooth reads and the fixed [identification experiment](IDENTIFICATION_EXPERIMENT.md) are implemented. Earlier generic observations and partial F187 first frames are recorded in [project status](../PROJECT_STATUS.md). Exact module identity and full multipart completion remain unverified. With either v6 or v7 the adapter may send flow control before app validation, as described in the experiment review. A generic OBD-II response does not identify a manufacturer diagnostic profile.
 3. **Only after vehicle-specific evidence and a new authorization:** propose one exact oil/service reminder change, with before/after reads, prerequisites, bounds, abort conditions and independent review. Oil and inspection intervals may differ. A stored original value is not a guaranteed rollback.
 
