@@ -71,6 +71,8 @@ class ManufacturerRegistryTest {
         assertTrue(oil.reason.contains("e-Scan 2026.05"))
         assertTrue(oil.reason.contains("Exact cluster identity"))
         assertTrue(oil.reason.contains("Veepeak compatibility"))
+        assertTrue(oil.reason.contains("Porsche Cars North America"))
+        assertTrue(oil.reason.contains("not Cayenne"))
         assertTrue(confirmed.capabilities.single { it.definition.id == "porsche.service-reset" }
             .reason.contains("never resets"))
     }

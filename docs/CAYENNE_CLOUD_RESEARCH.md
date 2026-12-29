@@ -98,3 +98,12 @@ The public [PCM-Forge service-reset research](https://github.com/nirvananils/PCM
 The [Ross-Tech UDS service-reset page](https://ross-tech.de/sri/) documents IDE00342 oil service and IDE03351/IDE03352 inspection channels for ASAM/UDS instrument clusters from roughly model year 2011/2012. That is related VW-family evidence. It does not establish that the Cayenne uses those channels, their values, or the same address. No related-platform identifier is promoted to BambooBD2.
 
 The resulting capability gate records the exact 958/92A lead while retaining unavailable status until a non-VIN module identity, protocol and route, exact oil field definition, adapter behavior and an independent oil-only before/after observation are available.
+
+
+## New related-Porsche PIWIS workflow lead checked 2026-12-29
+
+A [Porsche Cars North America Technical Information bulletin](https://static.oemdtc.com/NHTSA-PDFs/SB-10055657-6984.pdf#page=7), dated April 15, 2014 (WE02 9), documents a PIWIS workflow that selects **Instrument cluster**, opens **Maintenance/repairs**, chooses **Write service interval**, and records separately labelled **Mileage of last customer service** and **Date of last customer service** values under **Major maintenance**, **Intermediate maintenance**, and **Oil change service**. However, the bulletin's applicability is **Boxster (981), Cayman (981), and 911 (991), model years 2012–2014**, not Cayenne 958/92A.
+
+This is therefore related-Porsche workflow evidence only. It is a useful naming/shape lead for what a future Cayenne source might expose, but it does **not** establish that the 958/92A cluster stores these fields, that the same PIWIS path applies, or that any identifier/transport/session/payload is shared. It also documents a write/reset workflow, so BambooBD2 adds no request, write, or reset based on it. The exact Cayenne oil-only field, route, adapter behavior, and independent before/after proof remain unknown.
+
+The next evidence target remains a same-variant 958/92A source or lawful sanitized trace that identifies the instrument-cluster route and independently maps oil-only last-service mileage/date, without transferring related-platform identifiers or conflating configured intervals with intermediate/main fields.
