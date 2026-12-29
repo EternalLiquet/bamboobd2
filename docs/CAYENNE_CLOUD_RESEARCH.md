@@ -144,16 +144,16 @@ A [Cayenne II (2010–2014) diagnostic-procedure page](https://diagnostdata.com/
 The page is a vendor documentation aggregation, not a Porsche wire trace or a report from the owner's 2014 S V8. Its nearby maintenance-calculator discussion is explicitly V6-specific and is not transferred to the V8. No request bytes, protocol, identifier, session, adapter behavior or independent oil-only before/after proof is exposed, so BambooBD2 still adds no reset implementation or live request.
 
 
-## Correction: OWIS publishes Panamera 970 cluster identifiers, 2026-12-29
+## OWIS publishes Panamera 970 cluster identifiers
 
 Earlier notes treated OWIS as having no usable definitions because its vehicle data packs are excluded. Its documentation and tests at [ed27a98](https://github.com/brstic/owis/tree/ed27a98875f1ab39a393dd842907dea39724332e) do contain some:
 
 | Source | Statement | Limit |
 | --- | --- | --- |
-| [SERVICE_FUNCTIONS_970.md, line 30](https://github.com/brstic/owis/blob/ed27a98875f1ab39a393dd842907dea39724332e/docs/SERVICE_FUNCTIONS_970.md#L30) | The 970 cluster is 714/77E. Service counters are 0351 to 0354. A service-interval routine is also named. | Panamera 970. The author says the functions still need checking on a car. |
-| [COVERAGE.md](https://github.com/brstic/owis/blob/ed27a98875f1ab39a393dd842907dea39724332e/docs/COVERAGE.md) | An oil reset exists for E2, "Cayenne (92A) 2011-2017". | No identifier or layout is printed for E2. |
+| [SERVICE_FUNCTIONS_970.md, line 30](https://github.com/brstic/owis/blob/ed27a98875f1ab39a393dd842907dea39724332e/docs/SERVICE_FUNCTIONS_970.md#L30) | The author lists the 970 cluster at 714/77E. Service counters are 0351 to 0354. A service-interval routine is also named. | Panamera 970. The author says the functions still need checking on a car. |
+| [COVERAGE.md](https://github.com/brstic/owis/blob/ed27a98875f1ab39a393dd842907dea39724332e/docs/COVERAGE.md) | The table lists oil reset coverage for E2, "Cayenne (92A) 2011-2017". | No identifier or layout is printed for E2. |
 | [PoCOM 2014 Cayenne](https://www.obdtester.com/pocom-diagnostic-coverage/porsche/cayenne/2014_958_e2) | One entry covers "VDO Instrument cluster 970/958". | Shared coverage, not proof of identical records. |
 
-This supports testing the four records with reads ([v8](IDENTIFICATION_EXPERIMENT.md#v8-cluster-records-with-host-flow-control)). It does not establish a reset for the 92A, and none is implemented. OWIS states that its identifiers come from Porsche's diagnostic database. Only the few facts above are recorded here.
+The [source comparison](research/cayenne-oil-reset/RESEARCH.md) explains the offline record model and why a matching part number cannot establish a 92A service definition. No third-party pack is included.
 
-PCM-Forge's identifiers 0156, 0D17 and 0D18 came from converting VCDS label numbers to hexadecimal ([commit ceb6cdb](https://github.com/nirvananils/PCM-Forge/commit/ceb6cdb)). They have no protocol basis.
+PCM-Forge’s identifiers 0156, 0D17 and 0D18 came from converting VCDS label numbers to hexadecimal ([commit ceb6cdb](https://github.com/nirvananils/PCM-Forge/commit/ceb6cdbc9e0acd426d4cef8784e02b8efa371222)). That conversion alone cannot verify an identifier.

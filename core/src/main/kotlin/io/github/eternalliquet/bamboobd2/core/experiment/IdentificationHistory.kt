@@ -95,14 +95,26 @@ object IdentificationHistory {
             return IdentificationReview(data.plan, version, synthetic, outcome, emptyList(), note
                 ?: "Legacy manual continuation. This report cannot establish automatic scanner support.")
         }
-        val commands = IdentificationExperiment.commandsFor(plan)
-        val cluster = plan == IdentificationPlan.CLUSTER_READ
-        // Cluster frames depend on the replies. reviewCluster checks each one against the state machine instead.
-        val fixed = if (cluster) IdentificationExperiment.clusterSetup else commands
-        val checked = if (cluster) steps.take(fixed.size) else steps
-        if (checked.map { it.request } != fixed.take(checked.size) || steps.any { it.disconnectAfterMillis != null }) return null
+        // Host-managed frames depend on the replies. Only the setup is fixed in advance.
+        val commands = if (plan.hostManaged) IdentificationExperiment.clusterSetup else IdentificationExperiment.commandsFor(plan)
+        val checked = if (plan.hostManaged) steps.take(commands.size) else steps
+        if (checked.map { it.request } != commands.take(checked.size) || steps.any { it.disconnectAfterMillis != null }) return null
         val times = run.requestAtMillis
         if (times.size != steps.size || times.any { it !in 0L..60_000L } || times.zipWithNext().any { it.first > it.second }) return null
+        if (plan.hostManaged) {
+            // Request times are relative to startup. Chunk times are relative to the recording
+            // of that write. Both round down to milliseconds, so adjacent attempts can tie.
+            val firstAttempt = times.firstOrNull() ?: 60_000L
+            var previous = 0L
+            for (chunk in run.preflightChunks) {
+                if (chunk.atMillis !in previous..firstAttempt || chunk.text.isEmpty()) return null
+                previous = chunk.atMillis
+            }
+            for ((i, step) in steps.withIndex()) {
+                val available = (times.getOrNull(i + 1) ?: 60_000L) - times[i]
+                if (step.chunks.any { it.atMillis !in 0L..available }) return null
+            }
+        }
 
         val lines = IdentificationExperiment.LineBudget()
         try {
@@ -114,11 +126,18 @@ object IdentificationHistory {
                 RouteEvidence(route.name, route.responder, "Setup not attempted", "Not attempted")
             }, "Startup exceeded the line limit before any command was attempted.")
         }
-        if (cluster) {
-            val (evidence, reportedScanner) = reviewCluster(steps, times, lines, synthetic) ?: return null
-            return IdentificationReview(data.plan, version, synthetic, outcome, evidence,
-                "The app sent its own flow control. Record numbers come from a related Porsche, so their meaning here is unverified until the bytes are compared with a known past service. Nothing was written.",
-                reportedScanner)
+        if (plan.hostManaged) {
+            val review = reviewHost(plan, steps, times, lines, synthetic) ?: return null
+            val flow = when (val count = steps.count { it.request == ClusterReadSession.continuation(plan) }) {
+                0 -> "No flow-control attempt recorded."
+                1 -> "One flow-control attempt recorded."
+                else -> "$count flow-control attempts recorded."
+            }
+            val note = if (plan == IdentificationPlan.CLUSTER_READ)
+                "The record numbers come from a related Porsche. Their meaning on this Cayenne is unverified."
+            else "A part-number reply alone cannot confirm module identity or service support."
+            val status = if (run.outcome == ExperimentOutcome.OBSERVED && !review.finished) "Incomplete recording" else outcome
+            return IdentificationReview(data.plan, version, synthetic, status, review.routes, "$flow $note", review.scannerVersion)
         }
         val evidence = mutableListOf<RouteEvidence>()
         var scannerVersion: String? = null
@@ -167,28 +186,31 @@ object IdentificationHistory {
             scannerVersion)
     }
 
+    private class HostReview(val routes: List<RouteEvidence>, val scannerVersion: String?, val finished: Boolean = false)
+
     /** Null when the recorded commands do not follow from the recorded replies. */
-    private fun reviewCluster(
-        steps: List<ReplayStep>, times: List<Long>, lines: IdentificationExperiment.LineBudget, synthetic: Boolean,
-    ): Pair<List<RouteEvidence>, String?>? {
+    private fun reviewHost(
+        plan: IdentificationPlan, steps: List<ReplayStep>, times: List<Long>,
+        lines: IdentificationExperiment.LineBudget, synthetic: Boolean,
+    ): HostReview? {
         val responder = IdentificationRoute.B.responder
         val setupCommands = IdentificationExperiment.clusterSetup
         var scannerVersion: String? = null
         var setup = "Setup not attempted"
+        fun setupOnly(message: String) = HostReview(listOf(RouteEvidence("B", responder, message, "Not attempted")), scannerVersion)
         for ((index, step) in steps.take(setupCommands.size).withIndex()) {
             val ack = inspect(step, null, lines, synthetic) ?: return null
             if (!ack.settled) {
                 if (index != steps.lastIndex) return null
-                return listOf(RouteEvidence("B", responder,
-                    "Setup stopped at ${step.request}. Required reply missing or rejected.", "Not attempted")) to scannerVersion
+                return setupOnly("Setup stopped at ${step.request}. Required reply missing or rejected.")
             }
             if (step.request == "ATI") scannerVersion = ack.scannerVersion
             setup = "Setup stopped after ${step.request}"
         }
-        if (steps.size <= setupCommands.size) return listOf(RouteEvidence("B", responder,
-            if (steps.size == setupCommands.size) "Scanner setup acknowledged" else setup, "Not attempted")) to scannerVersion
+        if (steps.size < setupCommands.size) return setupOnly(setup)
+        if (steps.size == setupCommands.size) return setupOnly("Scanner setup acknowledged")
 
-        val session = ClusterReadSession()
+        val session = ClusterReadSession(plan)
         val elapsed = mutableMapOf<Int, Long>() // Record position to host time from its request to its last chunk.
         var requestAt = 0L
         var position = -1
@@ -196,8 +218,8 @@ object IdentificationHistory {
         for (index in setupCommands.size..steps.lastIndex) {
             val step = steps[index]
             if (problem != null || step.request != session.next) return null
-            if (step.request.startsWith("0322")) { position++; requestAt = times[index] }
-            session.sent(times[index])
+            if (step.request != ClusterReadSession.continuation(plan)) { position++; requestAt = times[index] }
+            session.sent()
             problem = try {
                 val fault = consume(step, lines, { ClusterReadSession.EXCHANGE_MILLIS }, session::acceptLine)
                 if (fault == null) session.settle()
@@ -205,23 +227,27 @@ object IdentificationHistory {
             } catch (_: Unreadable) {
                 return null
             } catch (e: IdentificationExperiment.ExperimentStop) {
-                e.message
+                e.message ?: "Reply rejected."
             }
             step.chunks.lastOrNull()?.let { elapsed[position] = times[index] - requestAt + it.atMillis }
         }
-        return session.records.mapIndexed { i, record ->
-            val part = record.text?.takeIf { i == 0 && it.isNotEmpty() }
+        val routes = session.records.mapIndexed { i, record ->
+            val part = if (i == 0 && record.settled) record.text?.takeIf { it.isNotEmpty() } else null
+            val rejection = record.rejection?.toString(16)?.uppercase()?.padStart(2, '0')
             val result = when {
                 i > position -> "Not requested."
-                record.rejection != null -> "Rejected by the control unit."
+                !record.settled && rejection != null -> "Unsettled negative reply ($rejection)."
+                !record.settled -> "Incomplete."
+                rejection != null -> "Rejected by the control unit ($rejection)."
                 part != null -> "Complete part-number reply. Module unconfirmed."
-                record.complete -> "Complete record. Meaning unverified."
-                else -> "Incomplete."
+                i == 0 -> "Complete transfer. No readable part-number text."
+                else -> "Complete record. Meaning unverified."
             }
             RouteEvidence(if (i == 0) "B" else "B · ${record.label}", responder, "Scanner setup acknowledged",
                 listOfNotNull(result, problem?.takeIf { i == position }).joinToString(" "),
-                record.payload.toList().takeIf { i <= position }, elapsed[i], part, record.expected)
-        } to scannerVersion
+                record.payload.toList().takeIf { i <= position }, elapsed[i], part, if (i == 0) 14 else record.expected)
+        }
+        return HostReview(routes, scannerVersion, finished = problem == null && session.next == null)
     }
 
     /** The recording itself is inconsistent, as opposed to a bad reply from the scanner. */

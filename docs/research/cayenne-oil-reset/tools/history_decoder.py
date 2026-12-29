@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """OFFLINE decoder, no I/O to any adapter or vehicle.
 Given the data bytes of an already recorded service-history reply and what the owner knows (date, km of a past
-service), list which date orders and mileage encodings fit. Purpose: settle YMD versus DMY from a READ.
+service), list which date orders and mileage encodings fit. Multiple matches can be coincidental.
 usage: history_decoder.py <hex bytes> <YYYY-MM-DD> [km]      (no arguments = self-test on constructed bytes)"""
 import datetime, sys
 def dates(b):
@@ -25,8 +25,10 @@ def selftest():
     assert (0,'bin','YMD') in fit(a,D,K)[0] and (0,'bin','DMY') not in fit(a,D,K)[0]
     assert (0,'bin','DMY') in fit(b,D,K)[0] and (0,'bin','YMD') not in fit(b,D,K)[0]
     assert (3,3,'big',1) in fit(a,D,K)[1]
-    print('self-test passed. Order stays ambiguous only when day == two-digit year.')
-    y,m,d=26,12,29; print('2026-12-29 sent as YMD but read as DMY would be stored as',datetime.date(2000+d,m,y))
+    # An unrelated date elsewhere can fit the reverse order even if day and year differ.
+    orders = {match[2] for match in fit(a + b, D, K)[0]}
+    assert orders == {"YMD", "DMY"}
+    print("Synthetic checks passed. Independent matches can be ambiguous.")
 if __name__=='__main__':
     if len(sys.argv)==1: selftest()
     else: print(fit(bytes.fromhex(sys.argv[1]),datetime.date.fromisoformat(sys.argv[2]),int(sys.argv[3]) if len(sys.argv)>3 else None))

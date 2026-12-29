@@ -12,7 +12,6 @@ import org.junit.Test
 class ClusterReadTest {
     private val plan = IdentificationPlan.CLUSTER_READ
     private val fc = "30000A0000000000"
-    private val poll = "023E800000000000"
     private fun read(id: String) = "0322${id}00000000"
     private val setup = listOf("ATPC", "ATD", "ATM0", "ATI", "ATE0", "ATL0", "ATS1", "ATH1", "ATD0", "ATR1", "ATAT0",
         "ATST19", "ATTP6", "ATCAF0", "ATCFC0", "ATCEA", "ATAL", "ATSH714", "ATCRA77E", "ATBI")
@@ -27,7 +26,7 @@ class ClusterReadTest {
         read("0353") to listOf(short("0353")), read("0354") to listOf(short("0354")),
     )
 
-    private val permitted = setOf(read("F187"), read("0351"), read("0352"), read("0353"), read("0354"), fc, poll)
+    private val permitted = setOf(read("F187"), read("0351"), read("0352"), read("0353"), read("0354"), fc)
     private fun ClusterScript.frames() = writes.filterNot { it.startsWith("AT") }.also { sent ->
         assertTrue("$sent", permitted.containsAll(sent))
         assertEquals("a read was repeated", sent.count { it.startsWith("0322") }, sent.filter { it.startsWith("0322") }.distinct().size)
@@ -83,40 +82,53 @@ class ClusterReadTest {
         }
     }
 
-    @Test fun pendingKeepsListeningWithoutRepeatingTheRead() = runTest {
-        for (late in listOf(listOf("NO DATA\r>", "NO DATA\r>", first), listOf(pendingReply, first), listOf("77E 02 7E 00\r>", first))) {
-            val script = ClusterScript(good + (read("F187") to listOf(pendingReply)) + (poll to late), testScheduler.timeSource)
-            val result = run(script, testScheduler.timeSource)
-            assertEquals(result.explanation, ExperimentOutcome.OBSERVED, result.outcome)
-            assertEquals(listOf(read("F187")) + List(late.size) { poll } + fc, script.frames().take(late.size + 2))
-        }
-        // The final reply can also arrive in the same exchange.
+    @Test fun noPollingAfterPendingAndNoRetryEvenOnSilence() = runTest {
+        val script = ClusterScript(good + (read("F187") to listOf(pendingReply)), testScheduler.timeSource)
+        assertEquals(ExperimentOutcome.STOPPED, run(script, testScheduler.timeSource).outcome)
+        assertEquals(listOf(read("F187")), script.frames())
         val same = ClusterScript(good + (read("F187") to listOf(pendingReply.dropLast(1) + first)), testScheduler.timeSource)
         assertEquals(ExperimentOutcome.OBSERVED, run(same, testScheduler.timeSource).outcome)
-        assertFalse(poll in same.frames())
+        assertEquals(6, same.frames().size)
     }
 
-    @Test fun endlessPendingIsBoundedByCountAndByTime() = runTest {
-        for (hold in listOf(10L, 1000L)) {
-            val script = ClusterScript(good + (read("F187") to listOf(pendingReply)) + (poll to List(99) { "NO DATA\r>" }),
-                testScheduler.timeSource, holdMillis = hold)
-            val start = testScheduler.currentTime
+    @Test fun bytesWithoutAValidPromptCannotEstablishAPartOrRecord() = runTest {
+        for (suffix in listOf("", ">junk", "77E 23 00\r>")) {
+            val script = ClusterScript(good + (fc to listOf(rest.dropLast(1) + suffix)), testScheduler.timeSource)
             val result = run(script, testScheduler.timeSource)
             assertEquals(ExperimentOutcome.STOPPED, result.outcome)
-            assertEquals(if (hold == 10L) 20 else 5, script.frames().count { it == poll })
-            assertTrue(testScheduler.currentTime - start < 60_000)
+            val part = requireNotNull(IdentificationHistory.analyze(result.report())).routes.first()
+            assertEquals(14, part.byteCount)
+            assertNull(part.partNumber)
+            assertNull(part.matchesReference("7P5920901BB"))
+            assertFalse(part.result.startsWith("Complete"))
+            assertFalse(result.explanation.contains("7P5920901BB"))
+            assertEquals(listOf(read("F187"), fc), script.frames())
+        }
+        val badRecord = short("0351").dropLast(1)
+        val result = run(ClusterScript(good + (read("0351") to listOf(badRecord)), testScheduler.timeSource), testScheduler.timeSource)
+        val routes = requireNotNull(IdentificationHistory.analyze(result.report())).routes
+        assertEquals("7P5920901BB", routes.first().partNumber)
+        assertFalse(routes[1].result.startsWith("Complete"))
+        assertEquals("Not requested.", routes[2].result)
+    }
+
+    @Test fun aPrefixAloneNeverSelectsRecords() = runTest {
+        for (bad in listOf(rest.replace("39 30 31", "20 20 20"), rest.replace("39 30 31", "39 21 31"))) {
+            val script = ClusterScript(good + (fc to listOf(bad)), testScheduler.timeSource)
+            assertEquals(ExperimentOutcome.STOPPED, run(script, testScheduler.timeSource).outcome)
+            assertEquals(listOf(read("F187"), fc), script.frames())
         }
     }
 
     @Test fun unsupportedRecordsAreSkippedButOtherRejectionsEndTheRun() = runTest {
-        for (code in listOf("11", "31")) {
+        for (code in listOf("31")) {
             val script = ClusterScript(good + (read("0351") to listOf("77E 03 7F 22 $code\r>")), testScheduler.timeSource)
             val result = run(script, testScheduler.timeSource)
             assertEquals(ExperimentOutcome.OBSERVED, result.outcome)
             assertEquals(6, script.frames().size)
             assertTrue(result.explanation.contains("0351: rejected with $code."))
         }
-        for (code in listOf("22", "33", "7E", "7F", "13")) {
+        for (code in listOf("11", "22", "33", "7E", "7F", "13")) {
             val script = ClusterScript(good + (read("0351") to listOf("77E 03 7F 22 $code\r>")), testScheduler.timeSource)
             assertEquals(ExperimentOutcome.STOPPED, run(script, testScheduler.timeSource).outcome)
             assertEquals(read("0351"), script.frames().last())
@@ -179,7 +191,7 @@ class ClusterReadTest {
         assertEquals(8, review.planVersion)
         assertEquals(listOf("B", "B · 0351", "B · 0352", "B · 0353", "B · 0354"), review.routes.map { it.route })
         assertEquals(listOf(14, 7, 7, 7, null), review.routes.map { it.expectedBytes })
-        assertEquals("7P5920DEMO1", review.routes.first().partNumber)
+        assertEquals("7P5920000XX", review.routes.first().partNumber)
         assertTrue(review.routes.drop(1).all { it.partNumber == null })
         assertTrue(review.routes.last().result.contains("Rejected"))
         assertFalse(review.toString().contains("7P5"))
@@ -187,7 +199,7 @@ class ClusterReadTest {
         val steps = run.recording.steps
         val at = steps.indexOfFirst { it.request == read("0351") }
         fun edited(change: List<ReplayStep>) = run.copy(recording = run.recording.copy(steps = change),
-            requestAtMillis = List(change.size) { 0L }).report()
+            requestAtMillis = List(change.size) { run.requestAtMillis.getOrNull(it) ?: run.requestAtMillis.last() }).report()
         for (bad in listOf(
             run.report().replace(read("0352"), "032E035200000000"),
             run.report().replace(fc, "30020A0000000000"),
@@ -206,9 +218,9 @@ class ClusterReadTest {
         assertEquals("Not attempted", setupOnly.result)
     }
 
-    @Test fun stoppedLiveShapeReportsStayReviewable() = runTest {
+    @Test fun stoppedSimulationsStayReviewable() = runTest {
         for (replies in listOf(good + (read("0352") to listOf("77E 03 7F 22 33\r>")), good + (fc to listOf("NO DATA\r>")),
-            good + (read("F187") to listOf(pendingReply)) + (poll to List(99) { "NO DATA\r>" }))) {
+            good + (read("F187") to listOf(pendingReply)))) {
             val result = run(ClusterScript(replies, testScheduler.timeSource, holdMillis = 300), testScheduler.timeSource)
             assertEquals(ExperimentOutcome.STOPPED, result.outcome)
             val review = requireNotNull(IdentificationHistory.analyze(result.report()))

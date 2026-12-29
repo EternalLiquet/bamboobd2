@@ -1,8 +1,8 @@
 # Android milestone 1: offline, read-only diagnostic app
 
-> Historical milestone proposal. The proposed/unimplemented status and four-reading scope below describe the original plan, not current master. Kotlin core, Android, Bluetooth generic reads and the separate identification experiment are now implemented. See [project status](../PROJECT_STATUS.md), [BUILD.md](BUILD.md) and [the current handoff](PR65_HANDOFF.md). Historical scope exclusions remain preserved here; they do not describe all later deliveries.
+> Historical milestone proposal for [issue #2](https://github.com/EternalLiquet/bamboobd2/issues/2). The four-reading scope and exclusions below describe the original plan. Kotlin core, Android, Bluetooth generic reads and the separate identification experiment are now implemented. See [project status](../PROJECT_STATUS.md), [BUILD.md](BUILD.md) and [the PR65 handoff](PR65_HANDOFF.md).
 
-Status: **proposed**, pending owner approval on [issue #2](https://github.com/EternalLiquet/bamboobd2/issues/2). Nothing here is implemented, adapter-tested or car-tested. Decision record: [ADR 0001](adr/0001-kotlin-core-android-first.md). Live-test prerequisites: [LIVE_TEST_GATE.md](LIVE_TEST_GATE.md).
+See [ADR 0001](adr/0001-kotlin-core-android-first.md) for the original decision and [LIVE_TEST_GATE.md](LIVE_TEST_GATE.md) for hardware prerequisites.
 
 ## Scope
 
@@ -121,7 +121,7 @@ Portability checks (added with the platform-independence requirement). G4 is a r
 
 ## Slices
 
-Each is a separate issue with acceptance criteria. Order matters; none starts without owner go.
+The original plan split the work into ordered issues with acceptance criteria. Follow the [current workflow](WORKFLOW.md) for software changes.
 
 1. **First coding slice, kept lean**, two issues: 1a, `:core` with a FakeReader simulated session, cancellation, write-once save and reopen, and headless tests (G1, G3); 1b, Android shell with the persistent simulation banner, cancel, save and reopen. Timeout and disconnect scenarios wait for slice 4.
 2. `Request`/`AdapterTransport` types, request policy, ELM327-style framing and parser over a fake transport, fixture format and hygiene lint, and the transport registry (G2).

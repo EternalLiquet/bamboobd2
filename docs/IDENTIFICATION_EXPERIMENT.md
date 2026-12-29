@@ -2,13 +2,13 @@
 
 2014 Cayenne S (958) · [#74](https://github.com/EternalLiquet/bamboobd2/issues/74) · [#82](https://github.com/EternalLiquet/bamboobd2/issues/82)
 
-The operator chooses one fixed plan before confirming. The default two-route plan remains available. Changing the selection clears confirmation. Neither plan runs from a saved report, at startup or as a fallback.
+The operator chooses one fixed plan before confirming. The default two-route plan remains available. Changing the selection clears confirmation. No plan runs from a saved report, at startup or as a fallback.
 
 | Selection | Private report ID | Target order | Maximum host vehicle requests |
 | --- | --- | --- | --- |
 | Both | `two-endpoint-f187-adapter-flow-control-v6` | A, then B only if A permits progress | 2 |
 | B only | `single-endpoint-b-f187-adapter-flow-control-v7` | B alone | 1 |
-| B service records | `cluster-service-records-host-flow-control-v8` | B alone | 5 reads, plus the frames under [v8](#v8-cluster-records-with-host-flow-control) |
+| B only · app flow control | `single-endpoint-b-f187-host-flow-control-v9` | B alone | 1 read and at most 1 conditional continuation |
 
 The B-only plan narrows the existing experiment to the [stronger research lead](IDENTIFICATION_HISTORY.md#why-offer-route-b-alone). No route is assigned to a physical module.
 
@@ -29,11 +29,11 @@ The [historical route source](https://github.com/dspl1236/PCM-Forge/blob/main/re
 
 Assume normal 11-bit ISO-TP at 500 kbit/s. On a separate, exclusively owned live connection, drain startup data for at most two seconds. Require a standalone prompt or 250 ms of quiet after complete lines. Stop on a partial line, malformed input or disconnect. Write each command with a carriage return, one at a time. Require an `OK` and prompt for every setup command except `ATI`, which must return an identification string and prompt.
 
-Both plans require one recognizable ELM327 version banner after the optional echo. For example, `ELM327 v1.5` passes. The check accepts one or two digits per version component, with an optional single revision letter. Extra lines, alerts, bare acknowledgments and unfamiliar banners stop the attempt at `ATI`, before any vehicle request. A different adapter may use a legitimate format that this check cannot recognize. The rehearsal placeholder is accepted only on the synthetic path.
+All plans require one recognizable ELM327 version banner after the optional echo. For example, `ELM327 v1.5` passes. The check accepts one or two digits per version component, with an optional single revision letter. Extra lines, alerts, bare acknowledgments and unfamiliar banners stop the attempt at `ATI`, before any vehicle request. A different adapter may use a legitimate format that this check cannot recognize. The rehearsal placeholder is accepted only on the synthetic path.
 
 [Elm Electronics ELM327DSL, p. 19](https://elmelectronics.com/wp-content/uploads/2020/05/ELM327DSL.pdf#page=19) describes the product ID response. [Page 92](https://elmelectronics.com/wp-content/uploads/2020/05/ELM327DSL.pdf#page=92) documents `LV RESET` as a reset alert. Confidence is high for this reference device. The format check is an app policy. Compatible devices can imitate a banner, and a restart can produce the same text. A version string cannot establish firmware, uninterrupted setup or flow-control behavior.
 
-Shared setup, in order
+Setup for v6 and v7, in order
 
 ```text
 ATPC
@@ -69,33 +69,21 @@ For **B only**, run the shared setup, then the B column starting at **Set header
 
 **Protocol basis.** [Elm Electronics ELM327DSL](https://elmelectronics.com/wp-content/uploads/2020/05/ELM327DSL.pdf), pp. 14–15, 18 and 62–63, documents independent formatting and flow control, mode 1 header and data configuration, and the response to every first frame. See [Linux ISO-TP](https://docs.kernel.org/networking/iso15765-2.html) for block size and separation. [Veepeak](https://veepeak.com/products/obdcheck-ble) advertises v1.4 compatibility. Its actual implementation of this combination remains unknown, even if the setup returns `OK`. A firmware string alone cannot verify those features.
 
-## v8: cluster records with host flow control
+## B with app flow control (v9)
 
-Added 2026-12-29. Everything outside this section describes v6 and v7. Not yet run on a vehicle.
+[Issue #104](https://github.com/EternalLiquet/bamboobd2/issues/104) tests one explanation for the six-byte replies. If the scanner holds its prompt until the configured wait expires, asking for 100 ms instead of 500 ms could let the host request the rest of the part number sooner. Neither the adapter delay nor the ECU deadline is known. The [source comparison](research/cayenne-oil-reset/RESEARCH.md) covers other explanations.
 
-**Why host flow control.** Two explanations fit the six-byte replies:
+Select **B only · app flow control** separately. This option uses the same preflight and shared setup through `ATAL`, replacing `ATST7D` with `ATST19`. It leaves `ATCFC0` in place and configures `ATSH714`, `ATCRA77E` and `ATBI`. The scanner’s actual behavior is unverified.
 
-- The scanner holds each reply until `ATST` expires. At `ATST7D` (500 ms) that matches the roughly 517 ms before v5 sent its continuation. v8 uses `ATST19` (100 ms).
-- Some v1.5 clones accept `ATFCSM1` and then send no flow control, which leaves exactly the first six bytes ([owis-android 2793d9f, elm_bus.h](https://github.com/brstic/owis-android/blob/2793d9f45acd8cb2b34812193397c596a6fcc78d/app/src/main/cpp/elm_bus.h)). v8 sends no `ATFC*` command.
+1. Attempt the existing `0322F18700000000` once. Require a complete eight-byte first frame from 77E announcing exactly 14 bytes with the matching positive service and identifier. Wait for the prompt.
+2. Only then attempt the [v5 continuation](PR65_HANDOFF.md) `30020A0000000000` once, requesting two frames with 10 ms separation. Require 21 then 22 and a clean final prompt. Ignore only final padding.
+3. Stop on a mismatch, extra or missing data, rejection, pending without a final reply before the prompt, timeout or cancellation. No polling, retry, fallback or service reads. Each exchange includes the write and has a two-second deadline. The 60-second overall limit, 64 KiB and 256-line limits, closure and power-cycle guard still apply.
 
-A Veepeak OBDCheck BLE has carried host-built multi-frame messages on a Toyota ([tpms-relearn d8c9741](https://github.com/roosht3/tpms-relearn/blob/d8c9741e9319d03403c02e66b789f9a0814f54ad/docs/protocol.md)). High confidence for that report. The owner's firmware and this car may differ.
+A complete transfer gives reported text if printable. Module identity still needs an independent match. Software tests use constructed replies and simulated sockets.
 
-**What it sends.** Shared setup with `ATST19`, then `ATSH714`, `ATCRA77E`, `ATBI`, then only these frames:
+## Offline service record model (v8)
 
-| Frame | When | Limit |
-| --- | --- | --- |
-| `0322F18700000000` | First | Once |
-| `0322035100000000` to `0322035400000000` | Only after a complete part number starting with `7P5920` | Once each |
-| `30000A0000000000` (flow control, 10 ms separation) | After a valid first frame | Once per read |
-| `023E800000000000` (Tester Present, reply suppressed) | After "response pending", to keep the scanner listening | 20 per run, none once 5 s have passed since the read |
-
-No session change, security access, write, routine, retry or identifier search exists in this plan. `ClusterReadSession` is the only source of its vehicle frames.
-
-**Why these records.** [OWIS ed27a98, line 30](https://github.com/brstic/owis/blob/ed27a98875f1ab39a393dd842907dea39724332e/docs/SERVICE_FUNCTIONS_970.md#L30) lists `0351` to `0354` as service counters of the Panamera 970 cluster at 714/77E. High confidence for that statement, unverified for the 92A. Competing explanations for any reply: another meaning, another layout, or an unrelated record with the same number.
-
-**Stop rules.** NO DATA, an unexpected responder, a broken sequence, an announced length outside 8 to 128 bytes or an incomplete transfer ends the run. Rejections 11 and 31 are recorded and the next record follows. Any other rejection ends the run. A short scanner wait can miss a late reply. The run then stops as inconclusive.
-
-**Using the result.** Compare the bytes with the date and mileage of a known past oil service. A match in one record would support a shared layout and show the date order. It would not verify a reset.
+The separate `cluster-service-records-host-flow-control-v8` model runs on a fake transport. It can model four [Panamera counter candidates](research/cayenne-oil-reset/RESEARCH.md) after a complete F187 reply matching the synthetic scenario. The parser handles records up to 128 bytes and skips an out-of-range record (31). Other rejections stop the sequence. The Android picker, connection owner and live entry point exclude this model. No part-number prefix enables service reads.
 
 ## Acceptance and stop conditions
 
@@ -109,7 +97,7 @@ These rules apply to v6 and v7.
 
 ## Saved evidence
 
-[Identification history](IDENTIFICATION_HISTORY.md) reviews previous attempts offline. A v7 report includes B alone. The omitted A is neither a negative reply nor a failed attempt. The same strict response checks apply to both plans.
+[Identification history](IDENTIFICATION_HISTORY.md) reviews previous attempts offline. Reports for v7 and v9 include B alone. The omitted A is neither a negative reply nor a failed attempt. The archive checks each plan against its own sequence.
 
 ## Operation and recovery
 

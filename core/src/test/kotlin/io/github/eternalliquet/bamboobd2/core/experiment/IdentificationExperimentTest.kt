@@ -11,7 +11,7 @@ class IdentificationExperimentTest {
     @Test fun identificationStopsBeforeAnyVehicleReadWhenAtiDoesNotIdentifyTheScanner() = runTest {
         val bad = listOf("", "OK", "LV RESET", "ERR94", "ACT ALERT", "?", "ATI", "ELM327", "ELM327 v1.5 LV RESET",
             "ELM327 v1.5\rOK", "ELM327 v1.5\rELM327 v1.5", "private text", "ELM327 simulated")
-        for (plan in IdentificationPlan.entries) for (line in bad) {
+        for (plan in IdentificationPlan.entries.filter { it.liveAllowed }) for (line in bad) {
             val script = ExperimentScript(identification = line, split = true, echo = true)
             val result = IdentificationExperiment.runLive(ExperimentLiveSentinel(script, listOf(">")), testScheduler.timeSource, plan)
             assertEquals("$line in $plan", ExperimentOutcome.STOPPED, result.outcome)
@@ -356,6 +356,42 @@ class IdentificationExperimentTest {
         assertTrue(result.privateReport().contains("preflightChunks"))
         assertFalse(result.explanation.contains("Synthetic"))
     }
+    @Test fun simulatedServiceRecordsCannotEvenStartPreflight() = runTest {
+        val transport = ExperimentLiveSentinel() // fails immediately on any read
+        try {
+            IdentificationExperiment.runLive(transport, testScheduler.timeSource, IdentificationPlan.CLUSTER_READ)
+            fail("Offline plan accepted")
+        } catch (_: IllegalArgumentException) {
+            assertEquals(0, transport.writes)
+        }
+    }
+
+    @Test fun liveEntryUsesOnlyTheFixedPartReadAndOneBoundedContinuationOnB() = runTest {
+        val first = "77E 10 0E 62 F1 87 37 50 35\r>"
+        val continuation = "77E 21 39 32 30 39 30 31 42\r77E 22 42 00 00 00 00 00 00\r>"
+        val plan = IdentificationPlan.B_HOST
+        val fc = "30020A0000000000"
+        val preview = IdentificationExperiment.preview(plan)
+        assertTrue(preview.contains(fc) && preview.contains("ATST19"))
+        for (response in listOf(first, first.replace("0E", "0F"), first.replace("77E","793"),
+            first.replace("87","89"), first.dropLast(1), first + "junk", "77E 03 7F 22 78\r>", "77E 05 62 F1 87 37 50\r>")) {
+            val script = ExperimentScript(firstReply = response, secondReply = continuation)
+            val run = IdentificationExperiment.runLive(ExperimentLiveSentinel(script, listOf(">")), testScheduler.timeSource, plan)
+            val ok = response == first
+            assertEquals(if (ok) ExperimentOutcome.OBSERVED else ExperimentOutcome.STOPPED, run.outcome)
+            assertEquals(listOf("ATPC", "ATD", "ATM0", "ATI", "ATE0", "ATL0", "ATS1", "ATH1", "ATD0", "ATR1",
+                "ATAT0", "ATST19", "ATTP6", "ATCAF0", "ATCFC0", "ATCEA", "ATAL", "ATSH714", "ATCRA77E", "ATBI",
+                "0322F18700000000") + if (ok) listOf(fc) else emptyList(), script.writes)
+            assertTrue(run.requiresAdapterPowerCycle)
+            val review = requireNotNull(IdentificationHistory.analyze(
+                "{\"plan\":\"" + plan.id + "\",\"experiment\":" + run.privateReport() + "}"
+            ))
+            assertEquals(9, review.planVersion)
+            assertEquals(if (ok) "7P5920901BB" else null, review.routes.single().partNumber)
+            assertFalse(run.summary.contains("7P5"))
+        }
+    }
+
     @Test fun liveStartupDisconnectIsReportedBeforeAnyWrite() = runTest {
         val transport = ExperimentLiveSentinel(ExperimentScript())
         val result = IdentificationExperiment.runLive(transport, testScheduler.timeSource)
@@ -367,7 +403,7 @@ class IdentificationExperimentTest {
 
     @Test fun historyPreservesSelectedPlanWhenPreflightExceedsLineLimit() = runTest {
         val noise = listOf("\r".repeat(256), "\r")
-        for (plan in IdentificationPlan.entries) {
+        for (plan in IdentificationPlan.entries.filter { it.liveAllowed }) {
             val transport = ExperimentLiveSentinel(ExperimentScript(), noise, stall = true)
             val result = IdentificationExperiment.runLive(transport, testScheduler.timeSource, plan)
             assertEquals(ExperimentOutcome.STOPPED, result.outcome)
@@ -390,7 +426,7 @@ class IdentificationExperimentTest {
     }
 
     @Test fun liveUnsettledStartupNeverWritesAndRetainsEvidence() = runTest {
-        for (plan in IdentificationPlan.entries) {
+        for (plan in IdentificationPlan.entries.filter { it.liveAllowed }) {
             for (initial in listOf(listOf("OK>"), listOf(">junk"), listOf("unfinished"))) {
                 val transport = ExperimentLiveSentinel(ExperimentScript(), initial, stall = true)
                 val result = IdentificationExperiment.runLive(transport, testScheduler.timeSource, plan) {
@@ -442,6 +478,7 @@ class IdentificationExperimentTest {
 
 private class ExperimentScript(
     private val firstReply: String = "793 10 0E 62 F1 87 54 45 53\r793 21 54 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r>",
+    private val secondReply: String? = null,
     private val delayedEnd: String? = null,
     private val reject: String? = null,
     private val setupReply: String = "OK\r>",
@@ -466,6 +503,7 @@ private class ExperimentScript(
             request.text == "ATI" -> "$identification\r>"
             request.kind == Request.Kind.ADAPTER -> setupReply
             reads++ == 0 -> firstReply
+            secondReply != null -> secondReply
             else -> "77E 10 0E 62 F1 87 54 45 53\r77E 21 54 31 32 33 34 35 36\r77E 22 38 00 00 00 00 00 00\r>"
         }
         val text = (if (echo) request.text + "\r\n" else "") + body
