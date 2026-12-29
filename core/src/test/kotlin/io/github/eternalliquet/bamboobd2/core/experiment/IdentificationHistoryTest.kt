@@ -7,6 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class IdentificationHistoryTest {
+    @Test fun invalidScannerReplyCannotValidateLaterPartNumbersInSavedReports() = runTest {
+        for (plan in IdentificationPlan.entries) {
+            val report = IdentificationExperiment.rehearse(plan).report()
+            for (label in listOf("OK", "LV RESET", "private text", "ELM327 v1.5 ALERT")) {
+                assertNull(label, IdentificationHistory.analyze(report.replace("ELM327 simulated", label)))
+            }
+        }
+    }
+
     private fun ExperimentResult.report() = """{"plan":"${recording.id}","experiment":""" + privateReport() + "}"
 
     private fun ExperimentResult.withRead(reply: String): ExperimentResult {
