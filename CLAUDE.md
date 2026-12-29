@@ -1,6 +1,6 @@
 # Claude Code workflow
 
-Follow `AGENTS.md`, especially the **future diff-before-edit “go” gate**. Inspect and draft a concrete patch before later edits; wait for explicit owner “go.” The 2026-10-13 bootstrap authorization covered documentation and agent scaffolding only.
+Follow `AGENTS.md` and `docs/WORKFLOW.md`. Implement requested software changes within scope without a separate edit approval. Keep the review, privacy and hardware requirements in force.
 
 Sonnet 5 owns planning, integration, and verification. Use the configured Opus 5.5 advisor for substantive plan review before locking a plan, after the same normalized error occurs twice, and before completion. Record actual advice and any evidence-backed disagreement. Advisor timing is model-driven, so these are instructions rather than an enforced scheduler. If a required review is unavailable, disclose that gap; do not claim it occurred.
 
