@@ -109,7 +109,7 @@ fun LiveRecordingScreen(vm: AppViewModel, onDone: () -> Unit) {
                         Row(Modifier.fillMaxWidth().testTag("recording_pid_$pid").toggleable(value = pid in selection, enabled = selectable,
                             role = Role.Checkbox, onValueChange = { checked ->
                                 if (checked) { if (selection.size < 4) selection.add(pid) } else selection.remove(pid)
-                            }), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            }).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Checkbox(checked = pid in selection, enabled = selectable, onCheckedChange = null)
                             Text(stringResource(R.string.recording_selection_label, label, pid, descriptor?.unit.orEmpty(), stringResource(supportLabel(capability))), modifier = Modifier.weight(1f))
                         }
@@ -119,7 +119,7 @@ fun LiveRecordingScreen(vm: AppViewModel, onDone: () -> Unit) {
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    Button(onClick = { vm.startSelectedRecording(selection.toList()) }, enabled = selection.size in 1..4,
+                    Button(onClick = { vm.startSelectedRecording(selection.toList()) }, colors = bambooButtonColors(), enabled = selection.size in 1..4,
                         modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recording_start)) }
                 }
                 if (state is LiveReadState.Recording) OutlinedButton(onClick = { vm.pauseRecording() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recording_pause)) }
@@ -163,9 +163,9 @@ fun LiveRecordingScreen(vm: AppViewModel, onDone: () -> Unit) {
                     // Stopped by something other than the user: offer the whole connection's log.
                     if (r.stopReason != LiveStopReason.USER) DiagnosticExportButton(vm)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = vm::saveRecording, enabled = status != SaveStatus.Saving && result !is SaveResult.Saved,
+                        Button(onClick = vm::saveRecording, colors = bambooButtonColors(), enabled = status != SaveStatus.Saving && result !is SaveResult.Saved,
                             modifier = Modifier.weight(1f)) { Text(stringResource(R.string.save)) }
-                        OutlinedButton(onClick = { leave() }, enabled = !saving, modifier = Modifier.weight(1f)) { Text(stringResource(if (saved) R.string.done else R.string.recording_discard)) }
+                        OutlinedButton(onClick = { leave() }, colors = bambooFlatButtonColors(), enabled = !saving, modifier = Modifier.weight(1f)) { Text(stringResource(if (saved) R.string.done else R.string.recording_discard)) }
                     }
                 }
             }

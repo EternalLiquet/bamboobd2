@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -63,41 +65,70 @@ fun SessionScreen(vm: AppViewModel, onDone: () -> Unit) {
             when (val s = state) {
                 SessionState.Idle -> Text(stringResource(R.string.reading_progress))
                 is SessionState.Running -> {
-                    Text(stringResource(R.string.reading_progress), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    SessionResults(s.record, showStatus = false)
-                    OutlinedButton(onClick = vm::cancel, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.cancel))
+                    BambooPanel {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.reading_progress),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                            OutlinedButton(onClick = vm::cancel, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.cancel))
+                            }
+                        }
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
+                    SessionResults(s.record, showStatus = false)
                 }
                 is SessionState.Finished -> {
-                    SessionResults(s.record, showStatus = true)
-                    // Only this session's save counts, not one still finishing for an earlier session.
-                    val status = saveStatuses[s.record.id]
-                    val result = (status as? SaveStatus.Done)?.result
-                    val saveMessage = when (result) {
-                        is SaveResult.Saved -> stringResource(R.string.saved_ok)
-                        is SaveResult.Failed -> stringResource(R.string.save_failed, result.reason)
-                        null -> null
-                    }
-                    // LIVE sessions only: the raw adapter conversation, for review before any fixture use.
-                    captures[s.record.id]?.let { CopyButton(text = it, label = R.string.copy_capture) }
-                    SessionSummaryActions(s.record)
-                    // Offer connection details for missing replies, even when the read loop finished.
-                    if (s.record.provenance == Provenance.LIVE && s.record.scanStatus != ScanStatus.COMPLETE) DiagnosticExportButton(vm)
-                    saveMessage?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = vm::save, enabled = status != SaveStatus.Saving && result !is SaveResult.Saved, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.save))
-                        }
-                        OutlinedButton(onClick = onDone, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.done))
-                        }
-                    }
+                    SessionResults(
+                        s.record,
+                        showStatus = true,
+                        actions = {
+                            // Only this session's save counts, even if an earlier save is still finishing.
+                            SaveActions(saveStatuses[s.record.id], onSave = vm::save, onDone = onDone)
+                        },
+                        afterReadings = {
+                            SessionSummaryActions(s.record)
+                            // LIVE sessions only: the raw adapter conversation, for review before any fixture use.
+                            captures[s.record.id]?.let { CopyButton(text = it, label = R.string.copy_capture) }
+                            if (s.record.provenance == Provenance.LIVE && s.record.scanStatus != ScanStatus.COMPLETE) {
+                                DiagnosticExportButton(vm)
+                            }
+                        },
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SaveActions(status: SaveStatus?, onSave: () -> Unit, onDone: () -> Unit) {
+    val result = (status as? SaveStatus.Done)?.result
+    if (result != null) {
+        Text(
+            when (result) {
+                is SaveResult.Saved -> stringResource(R.string.saved_ok)
+                is SaveResult.Failed -> stringResource(R.string.save_failed, result.reason)
+            },
+            color = if (result is SaveResult.Saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Button(
+            onClick = onSave,
+            enabled = status != SaveStatus.Saving && result !is SaveResult.Saved,
+            colors = bambooButtonColors(),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        ) { Text(stringResource(R.string.save)) }
+        OutlinedButton(onClick = onDone, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            Text(stringResource(R.string.done))
         }
     }
 }

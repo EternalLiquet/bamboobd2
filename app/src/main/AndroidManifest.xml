@@ -22,7 +22,7 @@
         android:allowBackup="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/BambooWindow">
         <!-- Shares only the prepared diagnostic export, on the user's explicit Share action. -->
         <provider
             android:name="androidx.core.content.FileProvider"

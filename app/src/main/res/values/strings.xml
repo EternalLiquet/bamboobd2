@@ -3,7 +3,9 @@
     <string name="app_name">BambooBD2</string>
     <string name="simulated_banner">SIMULATED — not a vehicle scan</string>
     <string name="replay_banner">REPLAY — scripted adapter data, not a live scan</string>
-    <string name="offline_banner">OFFLINE — no adapter or vehicle connection</string>
+    <string name="offline_banner">OFFLINE VIEW — no scan in progress here</string>
+    <string name="saved_banner">OFFLINE VIEW — saved sessions only</string>
+    <string name="saved_live_banner">SAVED · LIVE SOURCE — previously recorded adapter data</string>
     <string name="live_banner">LIVE — data read from a connected adapter</string>
     <string name="bench_banner">ADAPTER BENCH — adapter-only commands, never vehicle requests</string>
     <string name="bench_open">Adapter bench check (Bluetooth)</string>

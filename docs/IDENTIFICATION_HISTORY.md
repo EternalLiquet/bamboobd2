@@ -1,6 +1,6 @@
 # Review a saved Cayenne attempt
 
-Open **Tools → Identification history** without a scanner. Select a saved time to inspect an attempt. This reads an existing private file. It cannot open a socket, replay commands, alter the reuse guard, associate the report with a current vehicle or unlock a service. No new permission is needed.
+Open **On this device → Identification history** without a scanner. Select a saved time to inspect an attempt. This reads an existing private file. It cannot open a socket, replay commands, alter the reuse guard, associate the report with a current vehicle or unlock a service. No new permission is needed.
 
 ## Reading the evidence
 

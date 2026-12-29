@@ -37,13 +37,26 @@ jobs:
       - name: Verify core safety and tests
         run: ./gradlew -p core check --console=plain
       - name: Verify debug app and both merged manifests
+        env:
+          BAMBOOBD2_PREVIEW_DIR: ${{ runner.temp }}/bamboo-previews
         run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:verifyNoForbiddenPermissions :app:assembleDebug --console=plain
+      - name: Upload synthetic dashboard previews
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dashboard-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/bamboo-previews/home-light.png
+            ${{ runner.temp }}/bamboo-previews/home-dark.png
+            ${{ runner.temp }}/bamboo-previews/results-light.png
+            ${{ runner.temp }}/bamboo-previews/results-dark.png
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify APK identity and record checksum
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
           printf 'Source SHA: %s\n' "$(git rev-parse HEAD)"
           badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk")
-          printf '%s\n' "$badging" | grep -F "package: name='io.github.eternalliquet.bamboobd2' versionCode='9' versionName='0.6.0-dev.20261229'"
+          printf '%s\n' "$badging" | grep -F "package: name='io.github.eternalliquet.bamboobd2' versionCode='10' versionName='0.7.0-dev.20261229'"
           printf '%s\n' "$badging" | grep -Fx "sdkVersion:'26'"
           printf '%s\n' "$badging" | grep -Fx "targetSdkVersion:'36'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"

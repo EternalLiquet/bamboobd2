@@ -6,7 +6,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.MaterialTheme
+import io.github.eternalliquet.bamboobd2.app.ui.BambooTheme
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -39,8 +39,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme {
-                val vm: AppViewModel = viewModel()
+            BambooTheme {
+                // Bind private files and FileProvider to this activity's application.
+                val vm: AppViewModel = viewModel { AppViewModel(application) }
                 val nav = rememberNavController()
                 val live by vm.live.collectAsStateWithLifecycle()
                 val recordingPending by vm.recordingPending.collectAsStateWithLifecycle()

@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -91,7 +93,7 @@ fun DiagnosticExportButton(vm: AppViewModel, modifier: Modifier = Modifier) {
         onDismissRequest = { prepared = null },
         title = { Text(stringResource(R.string.diag_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(pluralStringResource(R.plurals.diag_body, export.sessions, export.sessions))
                 Text(stringResource(R.string.diag_privacy))
                 if (export.truncated) Text(stringResource(R.string.diag_truncated))

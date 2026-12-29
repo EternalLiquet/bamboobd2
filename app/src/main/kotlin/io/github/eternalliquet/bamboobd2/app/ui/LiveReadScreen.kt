@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -23,8 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -83,7 +84,7 @@ fun LiveReadScreen(vm: AppViewModel, onStarted: () -> Unit, onRecording: () -> U
                             selected = selectedMode == mode,
                             role = Role.RadioButton,
                             onClick = { selectedMode = mode },
-                        ).padding(vertical = 4.dp),
+                        ).heightIn(min = 48.dp).padding(vertical = 4.dp),
                     ) {
                         RadioButton(selected = selectedMode == mode, onClick = null)
                         Text(stringResource(label), modifier = Modifier.padding(start = 8.dp))
@@ -96,7 +97,7 @@ fun LiveReadScreen(vm: AppViewModel, onStarted: () -> Unit, onRecording: () -> U
             }
             Button(
                 onClick = { if (selectedMode == "recording") { if (vm.startRecording()) onRecording() } else vm.startLive(selectedScope) },
-                enabled = ready != null,
+                colors = bambooButtonColors(), enabled = ready != null,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.scan_start)) }
         }

@@ -37,7 +37,7 @@ Logging adds no request. Transport callbacks take timestamps and admit bounded w
 
 The export is one JSON document: `format`, `formatVersion: 2`, `exportedAtUtc`, `app` (version name and code, Android version), `privacy`, a `legend`, `truncated`, and `sessions` oldest first, each with `id`, `ended`, `truncated`, its ordered `events`, and any `incompleteExchange` checkpoint.
 
-The button is on the home screen under the vehicle card. It also appears on a live scan that didn't complete, a recording stopped by anything other than the user, and an experiment attempt that didn't finish. If no log exists the dialog says so. If any session was cut short, or didn't close normally, the dialog says that too. **Share…** opens the share sheet with the file (read-only `content://` link through a `FileProvider` limited to the export folder). **Save to file…** opens the system file picker.
+On the home screen, open **More tools → Export diagnostic log**. It also appears on a live scan that didn't complete, a recording stopped by anything other than the user, and an experiment attempt that didn't finish. If no log exists the dialog says so. If any session was cut short, or didn't close normally, the dialog says that too. **Share…** opens the share sheet with the file (read-only `content://` link through a `FileProvider` limited to the export folder). **Save to file…** opens the system file picker.
 
 ## Privacy
 

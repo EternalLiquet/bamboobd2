@@ -140,7 +140,7 @@ internal fun ServiceJournalScreen(store: ServiceJournalStore, onBack: () -> Unit
                         Text("Copy what the dashboard shows. This journal stays on your device and needs no scanner.",
                             style = MaterialTheme.typography.bodyMedium)
                         Button(onClick = { editing = true; notice = null; failure = null },
-                            enabled = !full && !writing, modifier = Modifier.fillMaxWidth()) { Text("Add entry") }
+                            colors = bambooButtonColors(), enabled = !full && !writing, modifier = Modifier.fillMaxWidth()) { Text("Add entry") }
                         if (full) Text(FULL)
                         failure?.let { JournalError(it) }
                         notice?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
@@ -200,7 +200,7 @@ private fun JournalCard(entry: ReminderEntry, previous: ReminderEntry?, enabled:
             Text("Since matching entry · ${previous.time}", style = MaterialTheme.typography.titleSmall)
             entry.comparisonTo(previous).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
-        TextButton(onClick = remove, enabled = enabled, modifier = Modifier.align(Alignment.End).semantics {
+        TextButton(onClick = remove, colors = bambooFlatButtonColors(), enabled = enabled, modifier = Modifier.align(Alignment.End).semantics {
             contentDescription = "Remove ${entry.title} from ${entry.time}"
         }) { Text("Remove entry") }
     }
@@ -269,7 +269,7 @@ private fun JournalEditor(
             JournalChoices("Display status", DueIndicator.entries, indicator, enabled, { it.label }) { indicator = it }
         }
         (problem ?: failure)?.let { JournalError(it) }
-        Button(onClick = ::save, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Save entry") }
+        Button(onClick = ::save, colors = bambooButtonColors(), enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Save entry") }
     }
 }
 
@@ -284,7 +284,7 @@ private fun JournalField(label: String, value: String?, enabled: Boolean, onEdit
     )
     if (value == null) {
         JournalError("Input too long. Re-enter the value or clear this field.")
-        TextButton(onClick = { onEdit("") }, enabled = enabled) { Text("Clear $label") }
+        TextButton(onClick = { onEdit("") }, colors = bambooFlatButtonColors(), enabled = enabled) { Text("Clear $label") }
     }
 }
 
