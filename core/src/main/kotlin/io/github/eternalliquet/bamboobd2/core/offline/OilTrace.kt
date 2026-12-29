@@ -10,10 +10,10 @@ internal class OilSample(
     val main: LastService?,
     val reads: Map<String, Read>,
 ) {
-    class Read(val line: Int, val dataOffset: Int, val bytes: List<Int>)
+    class Read(val lines: String, val dataOffset: Int, val bytes: List<Int>)
 }
 
-/** A read-only excerpt of OWIS trace v1. The configured route is not bus evidence. */
+/** Read-only OWIS v1 or candump excerpts. A supplied route is not physical module attribution. */
 internal class OilTrace private constructor(val route: String, val samples: List<OilSample>) {
     companion object {
         fun parse(input: String): OilTrace = Parser(input).parse()
@@ -30,8 +30,8 @@ internal class OilTrace private constructor(val route: String, val samples: List
 
         init {
             require(input.length <= ManufacturerRecording.MAX_JSON_CHARS) { "Oil trace too large" }
-            lines = input.trimEnd('\r', '\n').lineSequence().take(1073).toList()
-            require(lines.size <= 1072 && lines.all { it.length in 1..769 }) { "Check excerpt size and empty lines" }
+            lines = input.trimEnd('\r', '\n').lineSequence().take(40_001).toList()
+            require(lines.size <= 40_000 && lines.all { it.length in 1..769 }) { "Check excerpt size and empty lines" }
         }
 
         private fun expect(ok: Boolean, reason: String) {
@@ -67,20 +67,32 @@ internal class OilTrace private constructor(val route: String, val samples: List
             return row.drop(1).map { it.toInt(16) }
         }
 
-        private fun reads(): Map<String, OilSample.Read> {
+        private fun reads(candump: Boolean, tx: String, rx: String): Map<String, OilSample.Read> {
             val reads = mutableMapOf<String, OilSample.Read>()
-            while (line < lines.size && !lines[line].startsWith("sample ")) {
-                val request = bytes("T")
+            fun add(request: List<Int>, response: List<Int>, first: Int, last: Int) {
                 // Use the shared union of modeled identifier widths, without inferring a protocol.
                 val offset = positiveDataOffset(DiagnosticProtocol.KWP, request)
-                expect(offset != null && (request[0] == 0x21 || request[0] == 0x22 && request[1] != 0xF1),
-                    "Expected a single read identifier outside the F1xx identification range")
-                val key = lines[line - 1].substring(2).replace(" ", "").let { it.take(2) + "/" + it.drop(2) }
-                expect(key !in reads && reads.size < 64, "Duplicate read or more than 64 exchanges")
-                val response = bytes("R")
-                expect(response.size > request.size && response[0] == request[0] + 0x40 &&
-                    response.subList(1, request.size) == request.drop(1), "Missing data or mismatched positive response")
-                reads[key] = OilSample.Read(line, requireNotNull(offset), response)
+                require(offset != null && (request[0] == 0x21 || request[0] == 0x22 && request[1] != 0xF1)) {
+                    "Unsupported read or identification range before line $first"
+                }
+                val key = request.joinToString("") { it.toString(16).uppercase().padStart(2, '0') }
+                    .let { it.take(2) + "/" + it.drop(2) }
+                require(key !in reads && reads.size < 64) { "Duplicate or excess read at line $first" }
+                require(response.size > request.size && response[0] == request[0] + 0x40 &&
+                    response.subList(1, request.size) == request.drop(1)) { "Missing data or mismatched reply at line $first" }
+                val range = if (first == last) first.toString() else "$first-$last"
+                reads[key] = OilSample.Read(range, offset, response)
+            }
+            if (candump) {
+                val start = line
+                while (line < lines.size && !lines[line].startsWith("sample ")) line++
+                OilCanLog.read(lines.subList(start, line), start, tx, rx, ::add)
+            } else {
+                while (line < lines.size && !lines[line].startsWith("sample ")) {
+                    val request = bytes("T")
+                    val response = bytes("R")
+                    add(request, response, line, line)
+                }
             }
             expect(reads.isNotEmpty(), "No read pairs")
             return reads
@@ -103,14 +115,15 @@ internal class OilTrace private constructor(val route: String, val samples: List
                 val oil = requireNotNull(record("oil")) { "Missing last oil service" }
                 val intermediate = record("intermediate")
                 val main = record("main")
-                expect(next() == "# OWIS trace v1", "Missing OWIS v1 header")
+                val format = next()
+                expect(format == "# OWIS trace v1" || format == "# candump", "Missing OWIS v1 or candump header")
                 val path = next().split(' ')
                 expect(path.size == 4 && path[0] == "@" && canId.matches(path[1]) && canId.matches(path[2]) &&
                     path[1] != path[2] && path[3] == "0", "Expected one configured standard CAN route")
                 val pair = path[1] + "/" + path[2]
                 expect(route.isEmpty() || route == pair, "Different configured route")
                 route = pair
-                val reads = reads()
+                val reads = reads(format == "# candump", path[1], path[2])
                 expect(samples.none { prior -> prior.reads.keys == reads.keys &&
                     reads.all { (key, read) -> read.bytes == prior.reads[key]?.bytes } }, "Repeated excerpt")
                 samples += OilSample(oil, intermediate, main, reads)
