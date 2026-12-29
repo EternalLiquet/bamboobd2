@@ -29,7 +29,9 @@ class PorscheService : ManufacturerService {
 
     private val cayenne = Requirement.Profile(setOf(Porsche.CAYENNE_92A.id))
     private val cluster = Requirement.Module("the instrument cluster's identity and software variant")
-    private val noDefinition = "Not available. No verified definition exists yet (issue #58)."
+    private val maintenanceEvidence = "Public evidence lead: e-Scan 2026.05 lists Cayenne 958/92A oil reset and an instrument-cluster oil-service display. PCM-Forge reports one route accepted an oil reset while the oil counter did not clear and the actual cluster route remained unresolved. These are tool/research claims, not a wire definition or proof for this car."
+    private val maintenanceSource = "Issue #58; https://www.e-iscan.com/public/i3esp/spec/PORSCHE/PORSCHE%20DiagnosticService.html (version 2026.05, checked 2026-12-29); https://github.com/nirvananils/PCM-Forge/blob/c080dd8dd4d4a90179f5ba112aacc8a86795b20a/research/SERVICE_RESET_RESEARCH.md; https://abrites.com/media/user_manuals/html/abrites-diagnostics-for-porsche-user-manual/index.html?v=1661372838"
+    private val noDefinition = "Not available. $maintenanceEvidence Exact cluster identity, protocol/route, request/response layout, field meaning, Veepeak compatibility, and independent oil-only before/after evidence remain unverified."
 
     override val capabilities = listOf(
         CapabilityDefinition(
@@ -45,11 +47,15 @@ class PorscheService : ManufacturerService {
                 "Issue #74 covers scanner flow control. Issue #82 adds B alone based on a Porsche 981 comparison. The 92A may differ.",
         ),
         CapabilityDefinition("porsche.cayenne92a.oil-service-read", "Oil service counter",
-            listOf(Requirement.Make(Porsche.MAKE), cayenne, cluster), Implementation.None(noDefinition), "Issue #58"),
+            listOf(Requirement.Make(Porsche.MAKE), cayenne, cluster), Implementation.None(noDefinition), maintenanceSource),
         CapabilityDefinition("porsche.cayenne92a.intermediate-inspection-read", "Intermediate inspection counter",
-            listOf(Requirement.Make(Porsche.MAKE), cayenne, cluster), Implementation.None(noDefinition), "Issue #58"),
+            listOf(Requirement.Make(Porsche.MAKE), cayenne, cluster), Implementation.None(
+                "$maintenanceEvidence The public sources do not expose an independent intermediate field or a safe read sequence. Exact cluster identity, protocol/route, adapter behavior and independent oil-only before/after evidence remain unverified."
+            ), maintenanceSource),
         CapabilityDefinition("porsche.cayenne92a.main-inspection-read", "Main inspection counter",
-            listOf(Requirement.Make(Porsche.MAKE), cayenne, cluster), Implementation.None(noDefinition), "Issue #58"),
+            listOf(Requirement.Make(Porsche.MAKE), cayenne, cluster), Implementation.None(
+                "$maintenanceEvidence The public sources do not expose an independent main-inspection field or a safe read sequence. Exact cluster identity, protocol/route, adapter behavior and independent oil-only before/after evidence remain unverified."
+            ), maintenanceSource),
         CapabilityDefinition("porsche.service-reset", "Service resets",
             listOf(Requirement.Make(Porsche.MAKE)), Implementation.None("Not supported. This app never resets or writes to the car."),
             "Repository safety rules"),
