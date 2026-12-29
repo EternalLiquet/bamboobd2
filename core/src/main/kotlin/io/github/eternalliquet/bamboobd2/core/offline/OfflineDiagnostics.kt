@@ -113,7 +113,14 @@ object OfflineDiagnostics {
             RecordedFraming.NON_CAN_HEADERS -> ResponseFormat(true, ProtocolForm.NON_CAN)
             RecordedFraming.PAYLOAD_LINES -> ResponseFormat(false, ProtocolForm.CAN_11BIT)
         }
+        val disconnect = recording.script.steps.indexOfFirst { it.disconnectAfterMillis != null }
         val exchanges = recording.script.steps.mapIndexed { index, step ->
+            // A script describes one connection. Keep later steps as inert evidence only.
+            if (disconnect >= 0 && index > disconnect) {
+                val conflict = RecordedResponse(ExchangeStatus.MALFORMED, null, emptyList(), null,
+                    "Request follows a terminal disconnect in the same recording")
+                return@mapIndexed ExchangeAnalysis(index, step.request, listOf(conflict))
+            }
             val assembler = ResponseAssembler()
             val responses = mutableListOf<RecordedResponse>()
             val request = hexBytes(step.request)
@@ -164,20 +171,23 @@ object OfflineDiagnostics {
             return if (bytes[2] == 0x78) result(ExchangeStatus.PENDING, "Response pending; not successful completion")
             else result(ExchangeStatus.NEGATIVE, "Negative response code ${bytes[2].toString(16).uppercase().padStart(2, '0')}")
         }
-        val echoed = when (recording.protocol) {
-            DiagnosticProtocol.UDS -> if (request[0] == 0x22 && request.size == 3) 2 else null
-            DiagnosticProtocol.KWP -> when {
-                request[0] == 0x22 && request.size == 3 -> 2
-                request[0] in setOf(0x21, 0x1A) && request.size == 2 -> 1
-                else -> null
-            }
-            DiagnosticProtocol.UNKNOWN -> null
-        } ?: return result(ExchangeStatus.UNKNOWN, "Selected protocol service/layout is not modeled; raw reply retained")
-        if (bytes.size < echoed + 2) return result(ExchangeStatus.MALFORMED, "Positive response lacks its echoed identifier or data")
-        if (bytes[0] != request[0] + 0x40 || bytes.subList(1, 1 + echoed) != request.drop(1))
+        val dataOffset = positiveDataOffset(recording.protocol, request)
+            ?: return result(ExchangeStatus.UNKNOWN, "Selected protocol service/layout is not modeled; raw reply retained")
+        if (bytes.size <= dataOffset) return result(ExchangeStatus.MALFORMED, "Positive response lacks its echoed identifier or data")
+        if (bytes[0] != request[0] + 0x40 || bytes.subList(1, dataOffset) != request.drop(1))
             return result(ExchangeStatus.MISMATCH, "Positive service or echoed identifier differs from request")
         return result(ExchangeStatus.COMPLETE, "Positive reply matches selected protocol layout; field meaning and module applicability remain unverified")
     }
+}
+
+/** Index after the positive service byte and echoed identifier in the modeled layouts. */
+internal fun positiveDataOffset(protocol: DiagnosticProtocol, request: List<Int>): Int? = when (protocol) {
+    DiagnosticProtocol.UDS, DiagnosticProtocol.KWP -> when {
+        request.size == 3 && request[0] == 0x22 -> 3
+        protocol == DiagnosticProtocol.KWP && request.size == 2 && request[0] in setOf(0x21, 0x1A) -> 2
+        else -> null
+    }
+    DiagnosticProtocol.UNKNOWN -> null
 }
 
 internal fun hexBytes(text: String): List<Int>? {

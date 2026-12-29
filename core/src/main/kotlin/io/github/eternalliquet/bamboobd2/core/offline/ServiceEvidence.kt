@@ -100,21 +100,26 @@ object ServiceEvidence {
         fun unknown(reason: String) = DecodedField(definition, FieldStatus.UNKNOWN, reason = reason)
         if (definition == null) return unknown("No explicit definition")
         val d = definition
+        val request = hexBytes(d.request) ?: return unknown("Invalid request bytes")
         if (listOf(d.id, d.source, d.vehicleApplicability, d.moduleApplicability, d.responder, d.unit).any { it.isBlank() } ||
             d.width !in 1..6 || d.offset !in 0..4095 || !d.scale.isFinite() || !d.additiveOffset.isFinite() || d.scale == 0.0 ||
-            d.protocol == DiagnosticProtocol.UNKNOWN || hexBytes(d.request) == null)
+            d.protocol == DiagnosticProtocol.UNKNOWN)
             return unknown("Invalid or incomplete explicit definition")
+        val dataOffset = positiveDataOffset(d.protocol, request) ?: return unknown("Unsupported request layout")
+        if (d.offset < dataOffset) return unknown("Field overlaps the response service or echoed identifier")
         val maxRaw = (1L shl (8 * d.width)) - 1L
         if (d.unavailableRaw.any { it !in 0..maxRaw }) return unknown("Unavailable rule outside field width")
         val r = report.recording
         if (d.synthetic && r.script.provenance != "SYNTHETIC") return unknown("Synthetic definitions cannot decode real recordings")
         if (r.vehicleApplicability != d.vehicleApplicability || r.moduleIdentity != d.moduleApplicability || r.protocol != d.protocol)
             return unknown("Vehicle/module/protocol applicability does not match")
-        val exchanges = report.exchanges.filter { hexBytes(it.request) == hexBytes(d.request) }
+        // Count a trailing serial terminator for ambiguity only. A malformed step is never decoded.
+        val exchanges = report.exchanges.filter { hexBytes(it.request.trimEnd(' ', '\t', '\r', '\n')) == request }
         val exchange = exchanges.singleOrNull() ?: return unknown("Missing or repeated matching request; select a single observation first")
         if (!exchange.usable) return unknown("Response is incomplete, conflicting, negative, pending or uncorrelated")
         val response = exchange.responses.single { it.status == ExchangeStatus.COMPLETE }
-        if (response.responder != d.responder) return unknown("Responder identity mismatch or unknown")
+        if (response.responder != d.responder || (r.expectedResponder != null && response.responder != r.expectedResponder))
+            return unknown("Responder identity mismatch or unknown")
         if (d.offset > response.bytes.size - d.width) return unknown("Defined field exceeds response bounds")
         val bytes = response.bytes.subList(d.offset, d.offset + d.width).toList()
         val ordered = if (d.order == FieldByteOrder.BIG_ENDIAN) bytes else bytes.reversed()
@@ -134,8 +139,11 @@ object ServiceEvidence {
         val identityProblem = when {
             a.vehicleAlias.isNullOrBlank() || b.vehicleAlias.isNullOrBlank() || a.moduleIdentity.isNullOrBlank() || b.moduleIdentity.isNullOrBlank() -> "Vehicle/module identity unknown"
             a.vehicleAlias != b.vehicleAlias || a.moduleIdentity != b.moduleIdentity || a.vehicleApplicability != b.vehicleApplicability -> "Vehicle/module identities differ"
+            a.expectedResponder != null && b.expectedResponder != null && a.expectedResponder != b.expectedResponder -> "Expected responders differ"
             a.script.provenance != b.script.provenance -> "Recording provenances differ"
             a.script.id == b.script.id -> "Same recording is not independent before/after evidence"
+            a.script.provenance == "SANITIZED_CAPTURE" && a.script.sha256.equals(b.script.sha256, ignoreCase = true) ->
+                "Both recordings cite the same original capture"
             else -> null
         }
         val keys = (before.definitions + after.definitions).map { it.category to it.id }.distinct()
