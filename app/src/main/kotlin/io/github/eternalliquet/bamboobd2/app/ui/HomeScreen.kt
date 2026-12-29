@@ -82,10 +82,10 @@ fun HomeScreen(
                 BambooPanel {
                     Text(stringResource(if (pendingRecording) R.string.pending_recording else R.string.pending_live),
                         style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = onOpenPendingLive, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = onOpenPendingLive, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(stringResource(if (pendingRecording) R.string.pending_recording_open else R.string.pending_live_open))
                     }
-                    OutlinedButton(onClick = onDiscardPendingLive, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onDiscardPendingLive, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(stringResource(if (pendingRecording) R.string.pending_recording_discard else R.string.pending_live_discard))
                     }
                 }
@@ -101,7 +101,7 @@ fun HomeScreen(
                         onClick = onOpenLive,
                         enabled = ready != null && !liveResultPending,
                         colors = bambooButtonColors(),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) { Text(stringResource(R.string.scan_open)) }
                 }
                 ((ready?.vehicle as? VehicleStatus.Known)?.context)?.let { ManufacturerCard(it, onOpenExperiment) }
@@ -135,14 +135,14 @@ fun HomeScreen(
                     onClick = { if (simulation) onStart(FakeScenario.valueOf(name)) else onStartReplay(name) },
                     enabled = !liveResultPending && label != null,
                     colors = bambooButtonColors(),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 ) {
                     Text(stringResource(R.string.start))
                 }
             }
             BambooPanel {
                 HomeHeading(stringResource(R.string.tools_heading))
-                OutlinedButton(onClick = onOpenBench, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onOpenBench, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.bench_open))
                 }
                 if (vehicleActions != null) diagnosticExport()

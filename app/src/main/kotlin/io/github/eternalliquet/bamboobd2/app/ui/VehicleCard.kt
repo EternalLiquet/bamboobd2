@@ -69,19 +69,19 @@ fun VehicleCard(state: ConnectionState, profiles: List<VehicleProfile>, busy: Bo
         when (state) {
             ConnectionState.NotSetUp -> {
                 Status(stringResource(R.string.vc_not_set_up), stringResource(R.string.vc_not_set_up_explainer))
-                Button(onClick = actions.choose, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_choose)) }
+                Button(onClick = actions.choose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_choose)) }
             }
             is ConnectionState.Blocked -> Blocked(state, actions)
             is ConnectionState.Disconnected -> {
                 Status(stringResource(R.string.vc_not_connected), state.reason)
-                Button(onClick = actions.connect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_connect)) }
+                Button(onClick = actions.connect, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_connect)) }
             }
             is ConnectionState.Connecting -> Working(stringResource(R.string.vc_connecting, state.adapter.name), null, actions.disconnect)
             is ConnectionState.Identifying -> Working(stringResource(R.string.vc_identifying), stringResource(R.string.vc_identifying_explainer), actions.disconnect)
             is ConnectionState.Ready -> when (val v = state.vehicle) {
                 is VehicleStatus.NoAnswer -> {
                     Status(stringResource(R.string.vc_no_answer), v.reason)
-                    Button(onClick = actions.identifyAgain, colors = bambooButtonColors(), enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_identify_again)) }
+                    Button(onClick = actions.identifyAgain, colors = bambooButtonColors(), enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_identify_again)) }
                 }
                 is VehicleStatus.Known -> Identity(v.context, profiles, busy) { choosing = true }
             }
@@ -100,9 +100,9 @@ fun VehicleCard(state: ConnectionState, profiles: List<VehicleProfile>, busy: Bo
             // One full-width action per line: no label wraps or squeezes on a narrow
             // screen or with large text.
             Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                if (state is ConnectionState.Ready) OutlinedButton(onClick = actions.disconnect, colors = bambooFlatButtonColors(), enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_disconnect)) }
-                OutlinedButton(onClick = actions.choose, colors = bambooFlatButtonColors(), enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_change)) }
-                TextButton(onClick = actions.forget, colors = bambooFlatButtonColors(), enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_forget)) }
+                if (state is ConnectionState.Ready) OutlinedButton(onClick = actions.disconnect, colors = bambooFlatButtonColors(), enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_disconnect)) }
+                OutlinedButton(onClick = actions.choose, colors = bambooFlatButtonColors(), enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_change)) }
+                TextButton(onClick = actions.forget, colors = bambooFlatButtonColors(), enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_forget)) }
             }
             val technical = technicalDetails(state)
             if (technical.isNotEmpty()) {
@@ -131,7 +131,7 @@ private fun Status(title: String, explanation: String?) {
 private fun Working(title: String, explanation: String?, onCancel: () -> Unit) {
     Status(title, explanation)
     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-    OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cancel)) }
+    OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) }
 }
 
 @Composable
@@ -140,28 +140,28 @@ private fun Blocked(state: ConnectionState.Blocked, actions: VehicleActions) {
     when (state.blocker) {
         Blocker.PERMISSION_NEEDED -> {
             Status(stringResource(R.string.vc_permission_needed), stringResource(R.string.vc_permission_needed_explainer))
-            Button(onClick = actions.requestPermission, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_permission_allow)) }
+            Button(onClick = actions.requestPermission, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_permission_allow)) }
         }
         Blocker.PERMISSION_DENIED -> {
             Status(stringResource(R.string.vc_permission_denied), stringResource(R.string.vc_permission_denied_explainer))
-            OutlinedButton(onClick = actions.connect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_try_again)) }
+            OutlinedButton(onClick = actions.connect, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_try_again)) }
         }
         Blocker.BLUETOOTH_OFF -> {
             Status(stringResource(R.string.vc_bluetooth_off), stringResource(R.string.vc_bluetooth_off_explainer))
-            OutlinedButton(onClick = actions.connect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_try_again)) }
+            OutlinedButton(onClick = actions.connect, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_try_again)) }
         }
         Blocker.NO_BLUETOOTH -> Status(stringResource(R.string.vc_no_bluetooth), null)
         Blocker.NOT_PAIRED -> {
             Status(stringResource(R.string.vc_not_paired, name), stringResource(R.string.vc_not_paired_explainer))
-            OutlinedButton(onClick = actions.connect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_try_again)) }
+            OutlinedButton(onClick = actions.connect, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_try_again)) }
         }
         Blocker.POWER_CYCLE_REQUIRED -> {
             Status(stringResource(R.string.vc_power_cycle), stringResource(R.string.vc_power_cycle_explainer))
-            OutlinedButton(onClick = actions.openExperiment, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_power_cycle_open)) }
+            OutlinedButton(onClick = actions.openExperiment, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_power_cycle_open)) }
         }
         Blocker.OTHER_TOOL_ACTIVE -> {
             Status(stringResource(R.string.vc_other_tool), stringResource(R.string.vc_other_tool_explainer))
-            OutlinedButton(onClick = actions.connect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vc_try_again)) }
+            OutlinedButton(onClick = actions.connect, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.vc_try_again)) }
         }
     }
 }
@@ -192,7 +192,7 @@ private fun Identity(context: VehicleContext, profiles: List<VehicleProfile>, bu
         is VinRead.Conflict -> stringResource(R.string.vc_vin_conflict)
         is VinRead.NotAvailable -> stringResource(R.string.vc_vin_not_read)
     })
-    if (profiles.isNotEmpty()) OutlinedButton(onClick = onChoose, colors = bambooFlatButtonColors(), enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+    if (profiles.isNotEmpty()) OutlinedButton(onClick = onChoose, colors = bambooFlatButtonColors(), enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         Text(stringResource(when {
             context.profile != null -> R.string.vc_change_model
             make == null -> R.string.vc_choose_vehicle
@@ -254,7 +254,7 @@ fun ManufacturerCard(context: VehicleContext, onOpenExperiment: () -> Unit) {
             })
             Text(capability.reason, style = MaterialTheme.typography.bodyMedium)
             if (capability.status == CapabilityStatus.RESEARCH_ONLY)
-                OutlinedButton(onClick = onOpenExperiment, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.maker_open_experiment)) }
+                OutlinedButton(onClick = onOpenExperiment, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.maker_open_experiment)) }
         }
     }
 }

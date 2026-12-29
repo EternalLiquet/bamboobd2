@@ -48,7 +48,8 @@ class DashboardLayoutTest {
     private fun action(text: String) = rule.onNodeWithText(text).performScrollTo().assertIsDisplayed().also {
         val node = it.fetchSemanticsNode()
         assertTrue(text, node.config.contains(SemanticsActions.OnClick))
-        assertTrue(text, node.size.height >= 48 * rule.activity.resources.displayMetrics.density - 1)
+        val density = rule.activity.resources.displayMetrics.density
+        assertTrue("$text is ${node.size.height} px at ${density}x", node.size.height >= 48 * density - 1)
         fits(text)
     }
 
