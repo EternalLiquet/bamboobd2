@@ -425,16 +425,12 @@ object IdentificationExperiment {
         throw ExperimentStop("Mismatched service/identifier or malformed reply")
     }
 
-    // A version banner is self-reported. It does not establish firmware or flow-control support.
-    private val banner = Regex("""ELM327 +v([0-9]{1,2}\.[0-9]{1,2}[a-z]?)""", RegexOption.IGNORE_CASE)
-
     private fun validateAdapter(command: String, lines: List<String>, synthetic: Boolean): String? {
         val value = lines.singleOrNull() ?: throw ExperimentStop("Unexpected adapter response at $command")
         if (command == "ATI") {
             if (synthetic && value == "ELM327 simulated") return null
-            val match = banner.matchEntire(value.takeIf { it.length <= 128 }.orEmpty())
+            return elmVersion(value)
                 ?: throw ExperimentStop("Unrecognized identification reply at ATI", "Scanner version unrecognized. Setup stopped.")
-            return "ELM327 v" + match.groupValues[1]
         }
         if (value != "OK") throw ExperimentStop("Adapter precondition failed at $command", "The scanner rejected the required setup.")
         return null

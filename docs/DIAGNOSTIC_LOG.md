@@ -44,6 +44,7 @@ On the home screen, open **More tools → Export diagnostic log**. It also appea
 Redacted before writing to disk, and again on export:
 
 - **VINs.** Mode 09 identifier data is replaced by `[REDACTED:VIN data, N bytes]`, keeping the responder ID and short negative replies. CR, LF and attached prompts are handled, along with encoded traffic embedded in errors. VIN first frames, decoded VINs and ambiguous ASCII continuation fragments are hidden under other requests too. Plain-text VIN-shaped strings become `[REDACTED:VIN]`. Checkpoints withhold unclassified partial payloads so a later chunk cannot reveal that an earlier persisted prefix was private.
+- **Scanner identity.** For ATI the traffic log retains recognized ELM327 versions, echoes and known status lines. Other reply text is withheld. The private raw experiment report still contains the original exchange.
 - **Bluetooth addresses** become `[REDACTED:bluetooth-address]` anywhere they appear, including platform error text.
 
 Kept for debugging: requests, responder IDs, protocol replies, timing, errors, adapter name, app version. **The export is not anonymous.** The adapter name, timestamps and module replies (for example part numbers) remain. Review it before sharing it publicly.
