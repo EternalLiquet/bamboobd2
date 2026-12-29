@@ -1,31 +1,25 @@
-# Fixed Cayenne F187 identification experiment
+# Cayenne part-number experiment
 
-2014 Cayenne S (958), October 31, 2026. Plan `two-endpoint-f187-manual-flow-control-v5`.
+Plan `two-endpoint-f187-adapter-flow-control-v6` · 2014 Cayenne S (958) · [#74](https://github.com/EternalLiquet/bamboobd2/issues/74)
 
-## Scope and evidence
+## What changed
 
-This owner-triggered experiment sends one `22 F1 87` read on each of two fixed routes. Owner-operated v4 evidence established matching positive first frames with announced length 14 on both routes. It did not establish a complete part number, module identity, cluster attribution, maintenance values or reset support. Raw captures remain private and are not included in this repository.
+The owner’s v4 recordings showed two matching F187 first frames declaring 14 bytes. A v5 attempt received six payload bytes, waited for the adapter prompt, then issued a manual flow-control request and received `NO DATA`. Two runs described in #74 put the delay between first-frame reception and host continuation near 0.5 seconds. The earlier [handoff](PR65_HANDOFF.md) records the v5 timing and the pending response seen in v4.
 
-| Route | Request → reply | Attribution |
-| --- | --- | --- |
-| A | `729 → 793` | Module identity unknown. The originally cited `7P5919204H` part is an analog clock; this does not establish the address-to-module association. |
-| B | `714 → 77E` | Cluster hypothesis from a Golf/VAG analogy; not verified as a Cayenne cluster. |
+The ECU may have stopped waiting. Adapter behavior, routing and receive filtering remain possible causes. Host timestamps establish neither the ECU deadline nor CAN delivery. Version 6 configures the adapter to respond directly, so the host can collect the reply in **one exchange** without interrupting a busy interpreter. A rejected setup ends the attempt. There is no fallback to manual flow control.
 
-Historical route source: [PCM-Forge research note](https://github.com/dspl1236/PCM-Forge/blob/main/research/SERVICE_RESET_RESEARCH.md), inspected content blob `989a3871a4df2307b492d9d29416f791499c4a2f`. An original 2016 Golf MK7/OBDeleven exchange maps logical module 17 to `714→77E`; Golf MQB is not the 958 platform. The former `717→781` arithmetic candidate is withdrawn, with no fallback. Neither shared prefixes nor matching complete part numbers alone would prove that the replies came from the same physical module.
+| Route | Request and FC header | Reply filter | Evidence |
+| --- | --- | --- | --- |
+| A | `729` | `793` | Partial positive reply. Physical module unknown. |
+| B | `714` | `77E` | Partial positive reply. The cluster hypothesis comes from a Golf comparison and is unverified on the Cayenne. |
 
-The v5 continuation adds **one conditional manual flow-control frame per route** to collect the remainder of the observed 14-byte response. Automatic flow control remains off. This changes the earlier no-flow-control experiment; the Android review and plan identifier explicitly distinguish it. No VIN, additional DID, scan, session/security request, reset, coding, retry or cleanup write is included. Ordinary polling and RequestPolicy are unchanged; arbitrary requests and imported REPLAY are not executable.
+The [historical route source](https://github.com/dspl1236/PCM-Forge/blob/main/research/SERVICE_RESET_RESEARCH.md) was inspected at blob `989a3871a4df2307b492d9d29416f791499c4a2f`. The cited `7P5919204H` part is an analog clock. Neither that reference nor matching part numbers would establish module identity, a maintenance read or a service reset.
 
-## Latest owner observation (2026-11-01)
+## Exact review contract
 
-The supplied v5 transcript shows successful setup, a positive first frame on route A, a terminal prompt and one manual flow-control attempt. Host-relative times were: F187 request 860 ms, first frame 921 ms, prompt 1437 ms and FC attempt 1438 ms. `NO DATA` arrived 582 ms after FC. Thus FC was attempted about 517 ms after the first frame. No complete identity was obtained; the run stopped before route B. These are owner-provided host observations, not a bus capture or an agent-operated test. The raw transcript remains private.
+Assume normal 11-bit ISO-TP at 500 kbit/s. On a separate, exclusively owned live connection, drain startup data for at most two seconds. Require a standalone prompt or 250 ms of quiet after complete lines. Stop on a partial line, malformed input or disconnect. Write each command with a carriage return, one at a time. Require an `OK` and prompt for every setup command except `ATI`, which must return an identification string and prompt.
 
-The current app classifies that `NO DATA` during FC collection as malformed CAN/unexpected text. This is a known wording/classification gap, not evidence of a bad vehicle. The ECU timeout, adapter behavior and cause of absent continuation remain unresolved. Successful v5 completion is still unverified.
-
-## Exact commands
-
-Assumptions: normal ISO-TP, 11-bit CAN, 500kbit/s. Existing startup fix retained: drain optional startup bytes for at most 2s. A standalone prompt or 250ms quiet period after complete lines permits the first `ATPC`. Partial/malformed startup data or disconnect stops without writes. ATPC must return OK and a terminal prompt before further setup.
-
-Shared setup, in order (each command terminated with carriage return):
+Shared setup, in order
 
 ```text
 ATPC
@@ -47,44 +41,27 @@ ATCEA
 ATAL
 ```
 
-A: `ATSH729`, `ATCRA793`, `ATBI`, then raw `0322F18700000000`.
+| Step | A | B |
+| --- | --- | --- |
+| Before changing routes | Shared setup above | Wait at least 1 second after A finishes, then `ATCFC0`, `ATPC`, `ATCAF0`, `ATCEA`, `ATAL` |
+| Set header, then receive filter | `ATSH729`, `ATCRA793` | `ATSH714`, `ATCRA77E` |
+| Set flow-control header, data and mode | `ATFCSH729`, `ATFCSD30020A`, `ATFCSM1` | `ATFCSH714`, `ATFCSD30020A`, `ATFCSM1` |
+| Enable automatic flow control and bypass protocol validation | `ATCFC1`, `ATBI` | `ATCFC1`, `ATBI` |
+| Read F187 once | `0322F18700000000` | `0322F18700000000` |
 
-After A's final terminal prompt, wait at least 1s. B: `ATPC`, `ATCAF0`, `ATCFC0`, `ATCEA`, `ATAL`, `ATSH714`, `ATCRA77E`, `ATBI`, then the same raw request.
+**Traffic limit.** The host sends at most two vehicle requests, down from four attempts under v5. It never writes a manual continuation. The adapter can generate a `30 02 0A` flow-control response (continue, block size two, 10 ms minimum separation, adapter padding) for **every accepted first frame**, even before the host checks its service, identifier or length. One such response is expected for each normal 14-byte transfer. Repeated or unexpected first frames could elicit more. The host cannot count or cap those transmissions or controller retransmissions. Closing the socket cannot recall a response.
 
-Every setup command requires one OK reply plus prompt within 2s, except ATI requires an identification string. Echo and CR/LF differences are tolerated until normalization. Rejected configuration stops the whole run; no fallback. ATD restores configurable adapter defaults and ATBI bypasses protocol validation. Their acceptance does not prove on-wire behavior.
+**Protocol basis.** [Elm Electronics ELM327DSL](https://elmelectronics.com/wp-content/uploads/2020/05/ELM327DSL.pdf), pp. 14–15, 18 and 62–63, documents independent formatting and flow control, mode 1 header and data configuration, and the response to every first frame. See [Linux ISO-TP](https://docs.kernel.org/networking/iso15765-2.html) for block size and separation. [Veepeak](https://veepeak.com/products/obdcheck-ble) advertises v1.4 compatibility. Its actual implementation of this combination remains unknown, even if the setup returns `OK`. A firmware string alone cannot verify those features.
 
-### Conditional continuation on either route
+## Acceptance and stop conditions
 
-Only after the expected responder returns an eight-byte CAN first frame whose announced payload length is exactly 14 and whose initial payload is `62 F1 87`, retain its six payload bytes and await the terminal adapter prompt. Only then send:
+- Use the expected responder only. A matching first frame must have eight CAN data bytes, announce exactly 14 payload bytes and start with `62 F1 87`. Retain the first six bytes, then seven from `21` and the last byte from `22`. Ignore only final padding. Require the prompt. Reject missing, conflicting, extra, out-of-order, unsolicited or truncated frames. Stop on incomplete transfer and preserve the received count. A single-frame response does not establish a 14-byte transfer.
+- Keep the two-second exchange deadline including the write. A matching response-pending negative can extend the deadline to five seconds from the original request. Repeated pending messages cannot restart it. Keep the 60-second overall limit, 10-second connection bound, 64 KiB transcript and 256 received lines.
+- An initial `NO DATA`, coherent negative 11 or 31, or pending-only reply ending at a prompt can permit route B. A first frame followed by silence, a prompt or `NO DATA` without the remaining bytes stops the run. Reject other denials or mismatched services. Never retry, probe another identifier, start a diagnostic session, request security access or send cleanup on cancellation.
+- Keep host request times, received chunks and the plan identifier in private reports. Any adapter-generated response is inferred. Synthetic runs exercise the parser and socket lifecycle only. Successful multipart delivery through the actual Veepeak still requires an owner capture.
 
-```text
-30020A0000000000
-```
+## Operation and recovery
 
-Keep the same TX header and RX filter. This is ISO-TP Continue To Send, block size 2, minimum separation 10ms, padded to 8 bytes. It is a transport-control frame, not an ECU setting change. One FC maximum per route, no repeats. A single-frame positive or negative reply does not trigger FC.
+The [Porsche capability](VEHICLE_STARTUP.md) requires make evidence or explicit manual selection and a confirmed 92A profile. The owner reviews the exact plan and starts it explicitly under the [live-test conditions](LIVE_TEST_GATE.md). Stop, backgrounding or cancellation closes the socket. Imported recordings cannot run this experiment. Exports remain explicit and private by default.
 
-Collect CF21 (seven payload bytes), then CF22 (one final byte, excluding padding). Both must have the expected responder. Reject unsolicited, repeated, reordered, truncated or excess frames. A terminal prompt before all 14 payload bytes is an incomplete transfer and stops the whole run. Require the final prompt even after complete data. Do not manufacture missing bytes. Printable identity bytes are shown as reported part-number text; all identity bytes also have a hex representation. Reported identity does not verify module attribution.
-
-**Timing limitation:** the observed adapter took approximately half a second to produce a prompt after the first frame. The ECU's flow-control deadline is unknown. Waiting for the prompt may miss that deadline; sending serial bytes before the prompt could interrupt the adapter. A timeout means this manual timing/adapter approach remains unresolved, not that the route or part number is absent. There is no automatic-FC fallback.
-
-Protocol basis: [ELM327DSJ](https://www.elmelectronics.com/wp-content/uploads/2016/07/ELM327DS.pdf), CAF0/CFC0 and command/prompt behavior, and [Linux ISO-TP documentation](https://docs.kernel.org/networking/iso15765-2.html), FC blocksize/STmin semantics. Unlike ELM automatic FC, manual FC permits validating the first frame and bounding host sends before continuation. An adapter's advertised firmware string is not a verified feature guarantee.
-
-## Bounds and outcomes
-
-- At most four attempted host CAN sends: two F187 requests and zero to two conditional FC frames. No retry or keepalive. This is a host-send bound, not a guarantee about physical controller retransmissions.
-- Each exchange has a 2s deadline; a response-pending NRC78 permits up to 5s from the original read, never restarting that deadline. FC collection has its own 2s maximum. Protocol and app attempt each bounded to 60s; Bluetooth connect bounded to 10s.
-- Maximum 64KiB transcript, 256 received lines and 14-byte reassembly. Unknown/malformed service, DID, responder or denial stops the run.
-- Coherent NRC11/31, ordinary no-data, or pending ending at a prompt may permit the second route. A first frame only permits FC after its prompt. A failed/incomplete FC transfer does not permit the second route.
-- Stop/back/background close the socket, cancel the run and never reconnect or send cleanup. Adapter ownership excludes bench, normal live reads and recording throughout the attempt.
-
-## Android operation and records
-
-Since #66 the experiment is opened from the home screen's Porsche section, which offers it only while the current connection's VIN says Porsche (or, with no VIN read, the owner chose Porsche) and the owner confirmed the 92A Cayenne ([vehicle startup](VEHICLE_STARTUP.md)). It uses the saved scanner, closes the normal connection and opens its own, as before. Review the exact test, and explicitly approve the two reads plus conditional flow-control frames. Use a parked vehicle, parking brake, ignition on/engine off, stable power and no competing diagnostic app. Stop for warnings, unusual sounds or display disturbance. Development and hosted checks never operate the vehicle.
-
-Reports use RAW_CAPTURE provenance and contain app/plan versions, attempted-write timestamps and received chunks. The request timestamps plus per-step chunk offsets allow measuring first-frame-to-flow-control delay. Reports persist privately, export only after preview/identifier review, and are never automatically uploaded. Bluetooth addresses are not stored. Synthetic rehearsal remains labeled SYNTHETIC and uses constructed identities.
-
-After any attempted command, a persisted reuse restriction requires unplugging/reinserting the adapter and acknowledgment before another scan. Closing Bluetooth does not restore headers or filters. A zero-write attempt releases the restriction after socket closure; process death and uncertain writes retain it. An old restriction survives APK updates until acknowledgment.
-
-## Verification and remaining gap
-
-Tests cover the fixed request sequence, single frames, pending/negative responses, strict fourteen-byte reassembly, malformed/extra CF rejection, no FC without a valid first frame and prompt, cancellation/timeout without retries, exclusive Android ownership, private report handling and zero-write reuse. Fake-socket Android tests exercise both complete routes with exactly four host CAN sends. Core/Android checks and independent review establish software behavior only. The manual-FC continuation is not yet vehicle-validated; maintenance definitions and service reset remain out of scope.
+After any attempted command the persisted power-cycle guard blocks reuse until acknowledgment, including across process death. Only a confirmed zero-write attempt can clear the guard on closure. Normal discovery independently [restores the generic adapter setup](PROTOCOL.md) on reconnection. The guard and successful setup replies do not prove the adapter restored its state.

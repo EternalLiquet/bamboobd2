@@ -300,7 +300,7 @@ class VehicleConnection(
             is IdentificationResult.Stopped -> {
                 if (result.reason != StopReason.NO_PROTOCOL)
                     return teardown(ConnectionState.Disconnected(adapter,
-                        "Identification stopped. Connect again to continue.", result.detail))
+                        "${noAnswer(result.reason)} Check scanner power and tap Connect.", result.detail))
                 ConnectionState.Ready(adapter, gen, VehicleStatus.NoAnswer(noAnswer(result.reason), result.detail), transcript)
             }
         }
@@ -363,7 +363,7 @@ class VehicleConnection(
         StopReason.NO_PROTOCOL -> "The scanner is connected, but no car answered. Turn the ignition on, then identify again."
         StopReason.NO_RESPONSE -> "The scanner stopped answering during identification."
         StopReason.ADAPTER_REJECTED -> "The scanner refused a setup command."
-        StopReason.ADAPTER_RESET -> "The scanner restarted during identification. Check its power."
+        StopReason.ADAPTER_RESET -> "The scanner restarted during identification."
         StopReason.DISCONNECTED -> "The scanner connection ended."
     }
 

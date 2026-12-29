@@ -18,6 +18,7 @@ data class ExperimentResult(
     val cleanupConfirmed: Boolean,
     val preflightChunks: List<ReplayChunk> = emptyList(),
     val requestAtMillis: List<Long> = emptyList(),
+    val summary: String = "",
 ) {
     val requiresAdapterPowerCycle: Boolean get() = recording.steps.isNotEmpty() && !cleanupConfirmed
 
@@ -28,13 +29,15 @@ data class ExperimentResult(
 
 /** Fixed experiment. Explicit LIVE entry point is separate from rehearsal and never accepts imported commands. */
 object IdentificationExperiment {
-    const val PLAN_ID = "two-endpoint-f187-manual-flow-control-v5"
+    const val PLAN_ID = "two-endpoint-f187-adapter-flow-control-v6"
     const val RAW_REQUEST = "0322F18700000000"
-    const val FLOW_CONTROL = "30020A0000000000"
     private val setup = listOf("ATPC", "ATD", "ATM0", "ATI", "ATE0", "ATL0", "ATS1", "ATH1", "ATD0",
         "ATR1", "ATAT0", "ATST7D", "ATTP6", "ATCAF0", "ATCFC0", "ATCEA", "ATAL")
-    private val routeA = listOf("ATSH729", "ATCRA793", "ATBI")
-    private val routeB = listOf("ATPC", "ATCAF0", "ATCFC0", "ATCEA", "ATAL", "ATSH714", "ATCRA77E", "ATBI")
+    // ELM327DSL pp14, 18, 62–63: CFC operates independently of CAF. Mode 1
+    // needs both the outgoing header and data set before enabling responses.
+    private val routeA = listOf("ATSH729", "ATCRA793", "ATFCSH729", "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATBI")
+    private val routeB = listOf("ATCFC0", "ATPC", "ATCAF0", "ATCEA", "ATAL",
+        "ATSH714", "ATCRA77E", "ATFCSH714", "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATBI")
     val commands: List<String> get() = setup + routeA + RAW_REQUEST + routeB + RAW_REQUEST
     private const val UNKNOWN = "Diagnostic family, module identity and Porsche applicability remain unknown. No service fields or reset verified."
 
@@ -44,14 +47,34 @@ object IdentificationExperiment {
         commands.forEachIndexed { index, command ->
             if (index == setup.size + routeA.size + 1) appendLine("Wait at least 1 second after A's terminal prompt.")
             appendLine("${index + 1}. $command\\r")
-            if (command == RAW_REQUEST) appendLine("Conditional: after matching 14-byte 62 F1 87 first frame AND terminal prompt, send $FLOW_CONTROL\\r once on this same header. CTS, block size 2, separation 10ms.")
         }
-        appendLine("Two F187 requests plus at most two manual flow-control frames (four host CAN writes total). Automatic flow control stays off. No retries, other ECU requests or cleanup writes.")
+        appendLine("At most two F187 requests from the app. No manual continuation, retry, fallback or cleanup writes.")
+        appendLine("The adapter can send flow control for every accepted first frame before the app validates it. Mode 1 uses 729 or 714 respectively, data 30 02 0A (two frames, 10 ms separation), adapter padding. The app cannot count or cap these transmissions.")
         appendLine("2s exchange / pending up to 5s from request / 60s total; 64 KiB transcript and 256 received lines.")
-        appendLine("Only a 14-byte positive first frame permits one flow control after its prompt; collect CF21 and CF22 within 2s. Reject other lengths or sequences. The ECU flow-control timeout is unknown; waiting for the prompt may be too slow. Silence is inconclusive.")
+        appendLine("Accept multipart data only as a matching 14-byte F187 reply with CF21 then CF22 before the same prompt. Incomplete transfer or rejected setup stops the attempt. Actual adapter support is unknown.")
         appendLine("Live execution drains startup bytes for up to 2s; a prompt or 250ms quiet period permits the existing ATPC handshake. Partial or malformed input stops before writing. ATPC must return OK and a prompt before further setup. The caller must exclusively own and close the connection, without reconnect.")
         appendLine("ATD restores configurable defaults; ATBI bypasses protocol validation. Reads may cause warnings, wake modules or drain power. Host limits do not bound physical controller retries.")
         appendLine(UNKNOWN)
+    }
+
+    @Serializable
+    private data class PreviousReport(val plan: String, val experiment: ExperimentResult)
+
+    /** Display an interpretation beside the original private v5 export. Never replay or alter it. */
+    fun previousReportNote(report: String): String? {
+        val oldPlan = "two-endpoint-f187-manual-flow-control-v5"
+        if (report.length > 2_000_000 || oldPlan !in report) return null
+        val previous = try {
+            Json { ignoreUnknownKeys = true }.decodeFromString(PreviousReport.serializer(), report)
+        } catch (_: IllegalArgumentException) { return null }
+        val result = previous.experiment
+        if (previous.plan != oldPlan || result.recording.id != oldPlan || result.outcome != ExperimentOutcome.STOPPED) return null
+        val steps = result.recording.steps.takeLast(2)
+        if (steps.map { it.request } != listOf(RAW_REQUEST, "30020A0000000000")) return null
+        fun ReplayStep.reply() = chunks.joinToString("") { it.text }.trim()
+        if (!Regex("""(?:793|77E)100E62F187[0-9A-F]{6}\s*>""").matches(steps[0].reply().replace(" ", "").uppercase()) ||
+            !Regex("""NO DATA\s*>""").matches(steps[1].reply())) return null
+        return "Previous attempt: the app attempted manual continuation. The scanner returned NO DATA. Only 6/14 bytes were received."
     }
 
     /** FAKE has no physical connection; caller must provide a fresh, idle synthetic stream. */
@@ -90,13 +113,18 @@ object IdentificationExperiment {
         var previousCr = false
         var attemptedFrames = 0
         var currentEvidence: String? = null
-        fun publish(outcome: ExperimentOutcome, reason: String): ExperimentResult = ExperimentResult(
+        val routeSummaries = mutableListOf<String>()
+        var partialSize = 0
+        fun publish(outcome: ExperimentOutcome, reason: String, message: String = ""): ExperimentResult = ExperimentResult(
             outcome, (observations + listOfNotNull(currentEvidence) + reason + UNKNOWN).distinct().joinToString(" "),
             recorder.script(PLAN_ID, (if (live) "Bluetooth Classic identification attempt" else "Constructed software rehearsal") +
-                "; attempted host writes and timed reads, not a CAN capture. Outcome: $outcome. $reason")
+                " with adapter-managed flow control (mode 1). Host attempt and receive times only. " +
+                "Adapter transmissions and ECU timing are unobserved. Outcome: $outcome. $reason")
                 .copy(provenance = if (live) "RAW_CAPTURE" else "SYNTHETIC", sourceTier = if (live) "capture" else "constructed"),
-            false, // No default-restoration command is part of this proposal.
+            false, // No cleanup writes. Retain the power-cycle requirement.
             preflightChunks.toList(), requestAtMillis.toList(),
+            (routeSummaries + message + if (partialSize in 1..13) "Only $partialSize/14 bytes were received." else "")
+                .filter { it.isNotEmpty() }.joinToString(" "),
         ).also(onUpdate)
 
         fun retainRead(chunk: ByteArray, preflight: Boolean = false) {
@@ -144,13 +172,12 @@ object IdentificationExperiment {
             }
         }
 
-        suspend fun exchange(command: String, responder: String? = null, assembly: MutableList<Int> = mutableListOf()): String {
+        suspend fun exchange(command: String, responder: String? = null): String {
             currentCoroutineContext().ensureActive()
             val vehicle = responder != null
-            if (command != FLOW_CONTROL) currentEvidence = null
-            if (vehicle && ++attemptedFrames > 4) throw ExperimentStop("Four-frame budget exhausted")
-            val collecting = command == FLOW_CONTROL
-            if (collecting && assembly.size != 6) throw ExperimentStop("No validated first frame for flow control")
+            currentEvidence = null
+            if (vehicle && (++attemptedFrames > 2 || command != RAW_REQUEST)) throw ExperimentStop("Unexpected vehicle request")
+            val assembly = mutableListOf<Int>()
             val writeBytes = command.length + 1
             if (writeBytes > 65536 - retainedBytes) throw ExperimentStop("64 KiB transcript cap exceeded before write")
             retainedBytes += writeBytes
@@ -163,7 +190,7 @@ object IdentificationExperiment {
             var deadline = 2000L
             val line = StringBuilder()
             val adapterLines = mutableListOf<String>()
-            var status: String? = null
+            var status: FrameResult? = null
             var terminalData = false
             var sawEcho = false
             var nextSequence = 1
@@ -173,10 +200,16 @@ object IdentificationExperiment {
                 if (text.isEmpty()) return
                 val compact = text.replace(" ", "").uppercase()
                 if (compact == command && !sawEcho && status == null && adapterLines.isEmpty()) { sawEcho = true; return }
-                if (!vehicle) { adapterLines += text; return }
+                if (responder == null) { adapterLines += text; return }
                 if (terminalData) throw ExperimentStop("Unexpected additional response at $command")
-                if (collecting) {
-                    val bytes = rawFrame(text, responder!!)
+                if (text == "NO DATA") {
+                    if (assembly.isNotEmpty()) throw ExperimentStop(
+                        "NO DATA during adapter-managed continuation. No further bytes received.",
+                        "The scanner returned no more data.")
+                    status = FrameResult("NO DATA. Route, timing and support remain inconclusive.", "No data returned.")
+                    terminalData = true
+                } else if (assembly.isNotEmpty()) {
+                    val bytes = rawFrame(text, responder)
                     if (bytes.first() != 0x20 + nextSequence || nextSequence > 2)
                         throw ExperimentStop("Wrong consecutive-frame sequence; no retry")
                     val needed = minOf(7, 14 - assembly.size)
@@ -184,28 +217,24 @@ object IdentificationExperiment {
                     assembly += bytes.drop(1).take(needed)
                     nextSequence++
                     terminalData = assembly.size == 14
-                    status = if (terminalData) identityDescription(assembly)
-                        else "Incomplete F187 transfer: ${assembly.size}/14 payload bytes retained."
-                    currentEvidence = "Responder $responder: $status"
-                    return
+                    status = if (terminalData) FrameResult(identityDescription(assembly))
+                        else FrameResult("Incomplete F187 transfer: ${assembly.size}/14 payload bytes retained.")
+                } else {
+                    val result = inspectFrame(text, responder)
+                    result.firstPayload?.let { assembly.addAll(it) }
+                    status = result
+                    if (result.pending) deadline = 5000L
+                    terminalData = !result.pending && result.firstPayload == null
                 }
-                if (text == "NO DATA" && status == null) {
-                    status = "No data; route, transport, timing or support remain inconclusive."
-                    terminalData = true
-                    return
-                }
-                val result = inspectFrame(text, responder)
-                result.firstPayload?.let { assembly.addAll(it) }
-                status = result.description
-                currentEvidence = "Responder $responder: $status"
-                if (result.pending) deadline = 5000L else terminalData = true
+                partialSize = assembly.size
+                currentEvidence = "Responder $responder: ${status!!.description}"
             }
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val remaining = deadline - start.elapsedNow().inWholeMilliseconds
                 if (remaining <= 0) throw ExperimentStop("Deadline without terminal prompt at $command")
                 val chunk = withTimeout(remaining) { transport.read() }
-                    ?: throw ExperimentStop("Disconnected before terminal prompt at $command")
+                    ?: throw ExperimentStop("Disconnected before terminal prompt at $command", "The scanner disconnected.")
                 retainRead(chunk)
                 publish(ExperimentOutcome.RUNNING, "Received bytes for $command.")
                 var prompt = false
@@ -233,53 +262,55 @@ object IdentificationExperiment {
                         validateAdapter(command, adapterLines)
                         return "Adapter accepted $command"
                     }
-                    if (collecting && assembly.size != 14)
-                        throw ExperimentStop("Incomplete F187 transfer after flow control; no retry")
-                    return status ?: throw ExperimentStop("Empty vehicle response")
+                    if (assembly.isNotEmpty() && assembly.size != 14)
+                        throw ExperimentStop("Prompt before complete F187 transfer. No retry.",
+                            "The scanner ended the reply early.")
+                    val final = status ?: throw ExperimentStop("Empty vehicle response", "The scanner returned no reply.")
+                    routeSummaries += "Read $attemptedFrames: ${final.summary}"
+                    currentEvidence = null
+                    partialSize = 0
+                    return final.description
                 }
             }
-        }
-
-        suspend fun readIdentity(responder: String): String {
-            val assembly = mutableListOf<Int>()
-            val first = exchange(RAW_REQUEST, responder, assembly)
-            // exchange returns only after a fully consumed terminal prompt. Never
-            // interrupt an outstanding ELM command to send flow control.
-            if (assembly.isEmpty()) return first
-            return exchange(FLOW_CONTROL, responder, assembly)
         }
 
         try {
             withTimeout(60000L) {
                 if (live) drainStartup()
                 for (command in setup + routeA) exchange(command)
-                observations += "A (729 -> 793): ${readIdentity("793")}"
+                observations += "A (729 -> 793): ${exchange(RAW_REQUEST, "793")}"
                 delay(1000L)
                 for (command in routeB) exchange(command)
-                observations += "B (714 -> 77E): ${readIdentity("77E")}"
+                observations += "B (714 -> 77E): ${exchange(RAW_REQUEST, "77E")}"
                 currentEvidence = null
             }
         } catch (e: TimeoutCancellationException) {
             if (!currentCoroutineContext().isActive) {
-                publish(ExperimentOutcome.CANCELLED, "Caller timeout/cancellation; no further writes. Partial transcript retained.")
+                publish(ExperimentOutcome.CANCELLED, "Caller timeout/cancellation. Partial transcript retained.", "Read cancelled.")
                 throw e
             }
             return publish(ExperimentOutcome.STOPPED, if (live && requestAtMillis.isEmpty())
                 "Startup stream did not settle within 2 seconds; no bytes sent."
-                else "Deadline reached without settled prompt; no further writes.")
+                else "Deadline reached without settled prompt. No further writes.", "The scanner timed out.")
         } catch (e: CancellationException) {
-            publish(ExperimentOutcome.CANCELLED, "Cancelled; no further writes. Partial transcript retained.")
+            publish(ExperimentOutcome.CANCELLED, "Cancelled. Partial transcript retained.", "Read cancelled.")
             throw e
         } catch (e: ExperimentStop) {
-            return publish(ExperimentOutcome.STOPPED, e.message ?: "Stopped")
+            return publish(ExperimentOutcome.STOPPED, e.message ?: "Stopped", e.summary)
         } catch (e: TransportClosedException) {
-            return publish(ExperimentOutcome.STOPPED, "Transport closed; write delivery uncertain. No retry or cleanup.")
+            return publish(ExperimentOutcome.STOPPED, "Transport closed. Write delivery uncertain. No retry or cleanup.",
+                "The scanner disconnected.")
         }
         return publish(ExperimentOutcome.OBSERVED, if (live) "Attempt ended at settled prompts; replies do not establish module identity or maintenance definitions. No cleanup writes."
             else "Synthetic attempt ended at settled prompts; no vehicle validation. No cleanup writes.")
     }
 
-    private data class FrameResult(val description: String, val pending: Boolean = false, val firstPayload: List<Int>? = null)
+    private data class FrameResult(
+        val description: String,
+        val summary: String = "Part-number reply received. Module unverified.",
+        val pending: Boolean = false,
+        val firstPayload: List<Int>? = null,
+    )
 
     /** Raw CAN lines only: explicit 11-bit ID, no DLC digit, PCI included. */
     private fun rawFrame(line: String, responder: String): List<Int> {
@@ -311,20 +342,22 @@ object IdentificationExperiment {
             1 -> {
                 if (bytes.size != 8) throw ExperimentStop("Truncated first frame")
                 announced = ((pci and 15) shl 8) + bytes[1]
-                if (announced != 14) throw ExperimentStop("First-frame length outside this 14-byte experiment; no flow control")
+                if (announced != 14) throw ExperimentStop("First-frame length outside this 14-byte experiment")
                 payload = bytes.drop(2)
             }
             else -> throw ExperimentStop("Unsolicited consecutive/flow-control frame")
         }
         if (payload.take(3) == listOf(0x62, 0xf1, 0x87) && payload.size > 3) {
-            return if (announced != null) FrameResult("Incomplete F187 first frame: 6/14 payload bytes retained; awaiting terminal prompt before one flow control.", firstPayload = payload)
+            return if (announced != null) FrameResult("Incomplete F187 transfer: 6/14 payload bytes retained.", firstPayload = payload)
             else FrameResult(identityDescription(payload))
         }
         if (announced == null && payload.size == 3 && payload.take(2) == listOf(0x7f, 0x22)) {
             return when (payload[2]) {
-                0x11, 0x31 -> FrameResult("Coherent negative ${payload[2].toString(16).uppercase()}; read rejected under these conditions.")
-                0x78 -> FrameResult("Pending/incomplete; no final result observed.", pending = true)
-                else -> throw ExperimentStop("Security, conditions, session or unclassified denial; stop whole run")
+                0x11, 0x31 -> FrameResult("Coherent negative ${payload[2].toString(16).uppercase()}. Read rejected under these conditions.",
+                    "The request was rejected.")
+                0x78 -> FrameResult("Pending/incomplete. No final result observed.", "No final reply received.", pending = true)
+                else -> throw ExperimentStop("Security, conditions, session or unclassified denial. Stop whole run.",
+                    "The request was rejected.")
             }
         }
         throw ExperimentStop("Mismatched service/identifier or malformed reply")
@@ -335,13 +368,13 @@ object IdentificationExperiment {
         val valid = if (command == "ATI") value.length in 1..128 && value != "?" &&
             !Regex("ERROR|NO DATA|SEARCHING|BUS INIT|STOPPED|BUFFER|UNABLE", RegexOption.IGNORE_CASE).containsMatchIn(value)
         else value == "OK"
-        if (!valid) throw ExperimentStop("Adapter precondition failed at $command")
+        if (!valid) throw ExperimentStop("Adapter precondition failed at $command", "The scanner rejected the required setup.")
     }
 
     suspend fun rehearse(onUpdate: (ExperimentResult) -> Unit = {}): ExperimentResult =
         run(IdentificationRehearsalTransport(), onUpdate = onUpdate)
 
-    private class ExperimentStop(message: String) : Exception(message)
+    private class ExperimentStop(message: String, val summary: String = "The scanner returned an unexpected reply.") : Exception(message)
 }
 
 /** Constructed responses, no device access. Route state is needed because both payloads are identical. */
@@ -354,8 +387,7 @@ internal class IdentificationRehearsalTransport : AdapterTransport {
         val reply = when {
             request.text == "ATI" -> "ELM327 simulated\r>"
             request.kind == Request.Kind.ADAPTER -> "OK\r>"
-            request.text == IdentificationExperiment.FLOW_CONTROL -> "793 21 4F 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r>"
-            responder == "793" -> "793 10 0E 62 F1 87 44 45 4D\r>"
+            responder == "793" -> "793 10 0E 62 F1 87 44 45 4D\r793 21 4F 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r>"
             else -> "77E 04 62 F1 87 41 00 00 00\r>"
         }
         pending.add(reply.toByteArray(Charsets.US_ASCII))

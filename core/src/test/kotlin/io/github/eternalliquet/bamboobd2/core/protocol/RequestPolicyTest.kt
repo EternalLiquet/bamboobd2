@@ -12,8 +12,7 @@ class RequestPolicyTest {
 
     private val vehicleAllowlist = (Mode01Catalog.readings.map { "01${it.pid}" } + Mode01Catalog.pageIds.map { "01$it" } + listOf("03", "07", "0900", "0902")).toSet()
 
-    // Owner-approved adapter configuration/information commands (2026-10-28).
-    private val adapterAllowlist = setOf("ATE0", "ATL0", "ATH1", "ATDPN", "ATI", "AT@1", "ATRV", "ATSP0")
+    private val adapterAllowlist = setOf("ATE0", "ATL0", "ATH1", "ATDPN", "ATI", "AT@1", "ATRV", "ATSP0", "ATPC", "ATD")
     private val allowlist = vehicleAllowlist + adapterAllowlist
 
     /** Records every write; used to show rejected requests never reach a transport. */
@@ -47,7 +46,8 @@ class RequestPolicyTest {
             "04", "0400", "08", "09", "0901", "0903", "0904", "090A", "09 02", "0902 ", "0A", "10", "11", "1101", "14", "19", "22", "22F190", "27", "2701", "2E",
             "2F", "31", "3101", "34", "35", "36", "3E", "02", "0200", "05", "06", "0101", "0121", "0141", "01FF",
             "", " ", "\r", "\t", "0 4", "01 05", "010c", "0105 ", " 0105", "0105\r", "01050", "0105\r04",
-            "ATZ", "ATWS", "ATD", "ATSP6", "ATSP3", "ATSPA0", "ATSP00", "atsp0", "ATSP 0", "AT SP 0", "ATTP0", "ATTPA6", "ATSH7E0", "ATCRA7E8", "ATPP2CSV81", "ATSD00",
+            "AT D", "ATD0", "ATPC ", "ATPC\rATD", "ATCAF0", "ATCFC0", "ATFCSM1",
+            "ATZ", "ATWS", "ATSP6", "ATSP3", "ATSPA0", "ATSP00", "atsp0", "ATSP 0", "AT SP 0", "ATTP0", "ATTPA6", "ATSH7E0", "ATCRA7E8", "ATPP2CSV81", "ATSD00",
             "ATSI", "ATFI", "ATMA", "ATST32", "ATDP", "ATE1", "ATH0", "ATL1", "ATS0", "ATI0", "AT@2", "ATRV0",
             "atz", "ate0", "AT E0", "ATE0 ", " ATI", "ATI\r", "ATE0\rATZ", "AT@1\r04",
         )
@@ -103,6 +103,6 @@ class RequestPolicyTest {
     }
 
     private companion object {
-        const val PINNED_ALLOWLIST_SHA256 = "584fa0164b5e529a705798c5f258102291559f9ebdd92e85d4c9d42e3a6ffe69"
+        const val PINNED_ALLOWLIST_SHA256 = "a6127ccb1fb42fbe5018640d60ec02e24c8894b73028e89b27ca06e17c89bb6e"
     }
 }

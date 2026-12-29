@@ -8,6 +8,7 @@ import io.github.eternalliquet.bamboobd2.core.model.ReadingResult
 import io.github.eternalliquet.bamboobd2.core.model.SessionEvent
 import io.github.eternalliquet.bamboobd2.core.model.SessionOutcome
 import io.github.eternalliquet.bamboobd2.core.model.SessionRecord
+import io.github.eternalliquet.bamboobd2.core.model.SupportedPids
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -102,6 +103,21 @@ class SessionSummaryTest {
                 if (status != "Read") assertFalse(report.contains("No codes reported"))
             }
         }
+    }
+
+    @Test
+    fun legacyCompleteDoesNotOverstateMissingOrPartialReplies() {
+        val old = record().copy(complete = true, outcome = SessionOutcome.COMPLETE)
+        val empty = render(old)
+        assertTrue(empty.contains("Outcome: Failed"))
+        assertFalse(empty.contains("No codes reported"))
+        val some = old.copy(dtcs = listOf(Dtc("P0133", DtcKind.STORED)))
+        assertTrue(render(some).contains("Outcome: Partial"))
+        assertTrue(render(some).contains("P0133"))
+        val valid = old.copy(supportedPids = SupportedPids.Known(emptyList()), dtcKindsRead = DtcKind.entries)
+        assertTrue(render(valid).contains("Outcome: Complete"))
+        assertTrue(render(valid).contains("No codes reported"))
+        assertTrue(render(valid.copy(readings = listOf(Reading("05", ReadingResult.NoData, 11)))).contains("Outcome: Partial"))
     }
 
     @Test

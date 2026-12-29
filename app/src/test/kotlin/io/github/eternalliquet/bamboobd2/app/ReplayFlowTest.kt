@@ -103,7 +103,8 @@ class ReplayFlowTest {
         banner("READ-ONLY — never clears codes or changes car settings")
         startReplay("CAN, one stored code")
         banner("REPLAY — scripted adapter data, not a live scan")
-        rule.onNodeWithText("Complete").performScrollTo().assertIsDisplayed()
+        // The script reaches its end, but one requested sensor returned NO DATA.
+        rule.onNodeWithText("Partial results").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("P0133 (stored)").performScrollTo().assertIsDisplayed()
         assertBroadReplayTemperatures()
 
@@ -111,8 +112,8 @@ class ReplayFlowTest {
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Saved")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Done").performScrollTo().performClick()
         rule.onNodeWithText("Saved sessions").performScrollTo().performClick()
-        rule.waitUntil(5_000) { rule.onAllNodes(hasText("REPLAY · replay:can-complete · Complete")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("REPLAY · replay:can-complete · Complete").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("REPLAY · replay:can-complete · Partial results")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("REPLAY · replay:can-complete · Partial results").performClick()
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("REPLAY · replay:can-complete")).fetchSemanticsNodes().isNotEmpty() }
         banner("REPLAY — scripted adapter data, not a live scan")
         assertBroadReplayTemperatures()
@@ -186,7 +187,7 @@ class ReplayFlowTest {
 
         rule.onNodeWithText("Saved sessions").performScrollTo().performClick()
         for ((id, code) in listOf("mixed" to null, "earlier" to "P0133 (stored)")) {
-            val entry = "REPLAY · replay:$id · Complete"
+            val entry = "REPLAY · replay:$id · Partial results"
             waitForSavedRow(entry)
             rule.onNodeWithText(entry).performClick()
             waitForText("REPLAY · replay:$id")
@@ -215,8 +216,8 @@ class ReplayFlowTest {
         FileSessionStore(viewModelSessionsDir()).save(record)
 
         rule.onNodeWithText("Saved sessions").performScrollTo().performClick()
-        waitForSavedRow("REPLAY · replay:discovery · Complete")
-        rule.onNodeWithText("REPLAY · replay:discovery · Complete").performClick()
+        waitForSavedRow("REPLAY · replay:discovery · Partial results")
+        rule.onNodeWithText("REPLAY · replay:discovery · Partial results").performClick()
         waitForText("REPLAY · replay:discovery")
         rule.onNodeWithText("Not every responder reported which readings it supports. Only confirmed readings were requested.")
             .performScrollTo().assertIsDisplayed()
@@ -244,7 +245,8 @@ class ReplayFlowTest {
         rule.onNodeWithText("Saved sessions").performScrollTo().performClick()
         val labels = listOf("Engine load", "Coolant temperature", "Engine speed", "Vehicle speed")
         for ((id, _, statuses) in cases) {
-            val entry = "REPLAY · replay:$id · Complete"
+            val expected = if (id == "complete-map") "Complete" else "Partial results"
+            val entry = "REPLAY · replay:$id · $expected"
             waitForSavedRow(entry)
             rule.onNodeWithText(entry).performClick()
             waitForText("REPLAY · replay:$id")

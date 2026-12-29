@@ -2,7 +2,7 @@
 
 The app keeps a local log of every Bluetooth connection so a failed car test can be diagnosed from a file instead of screenshots. Nothing is uploaded. The owner chooses **Export diagnostic log** and then shares the file through Android's share sheet or saves it.
 
-Only host software checks with constructed sockets have exercised this. No phone or car has run it yet.
+Owner exports from the earlier build informed [#73](https://github.com/EternalLiquet/bamboobd2/issues/73), [#74](https://github.com/EternalLiquet/bamboobd2/issues/74) and [#75](https://github.com/EternalLiquet/bamboobd2/issues/75). The revised behavior still needs hardware validation.
 
 ## What is recorded
 
@@ -48,7 +48,7 @@ Redacted before writing to disk, and again on export:
 
 Kept for debugging: requests, responder IDs, protocol replies, timing, errors, adapter name, app version. **The export is not anonymous.** The adapter name, timestamps and module replies (for example part numbers) remain. Review it before sharing it publicly.
 
-A validated full F187 first frame permits its immediately following flow-control exchange's part-number continuation to remain visible. This redaction context belongs to one log session and does not change request policy, flow control or the deferred experiment timing behavior.
+The v6 experiment receives the F187 first frame and its continuation in the same exchange. The log can retain part-number bytes for that responder while still redacting VIN data. Older manual flow-control logs can also retain the immediately following continuation. Adapter-generated flow control is invisible to the host log.
 
 ## Code
 

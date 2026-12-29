@@ -446,7 +446,8 @@ class AppViewModel @JvmOverloads constructor(
             try {
                 val finished = controller.state.first { it is SessionState.Finished } as SessionState.Finished
                 completed = finished.record.outcome == SessionOutcome.COMPLETE
-                logRecord(lease, "scan", finished.record.outcome?.name ?: "UNKNOWN", finished.record)
+                val result = finished.record.scanStatus?.name ?: "UNKNOWN"
+                logRecord(lease, "scan", result, finished.record)
                 logged = true
                 val id = finished.record.id
                 val scopeLabel = when (selectedScope) {
@@ -454,7 +455,7 @@ class AppViewModel @JvmOverloads constructor(
                     ReadScope.FULL -> "codes + supported sensor snapshot (L3 software; not vehicle-tested) session"
                 }
                 val source = "BambooBD2 ${appVersion()}, Bluetooth Classic, $scopeLabel, outcome " +
-                    "${finished.record.outcome}. Unreviewed raw capture: see docs/CAPTURE_IMPORT.md."
+                    "$result. Unreviewed raw capture: see docs/CAPTURE_IMPORT.md."
                 _captures.update { it + (id to recorder.json(id, source)) }
             } finally {
                 if (!logged) lease.log?.operationEnd("scan", "CANCELLED")

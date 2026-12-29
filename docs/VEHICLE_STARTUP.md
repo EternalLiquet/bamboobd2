@@ -18,11 +18,12 @@ Home screen states: *Set up your scanner* → *Connecting* → *Identifying the 
 
 | Step | Requests | Notes |
 | --- | --- | --- |
+| Live identification only | `ATPC`, `ATD` | [Close previous protocol and restore defaults](PROTOCOL.md#normal-connection-after-another-tool) before the first generic query. Refused or incomplete setup closes the connection. |
 | Adapter setup and generic discovery | `ATE0`, `ATL0`, `ATH1`, `ATSP0`, `0100`, `ATDPN`, then only advertised support pages | Exactly what a scan already does |
 | Mode 09 support | `0900` once | 11-bit CAN only |
 | VIN | `0902` once | Only if a responder advertises PID 02 in its `0900` bitmap |
 
-Source for `0900`/`0902`: SAE J1979 / ISO 15031-5 Service 09. On ISO 15765-4 CAN, `0900` answers `49 00` plus a four-byte bitmap of PIDs 01–20 (PID 02 is bit 6 of the first byte) and `0902` answers `49 02 01` plus 17 ASCII characters, 20 bytes delivered as an ISO-TP first frame and two consecutive frames. With headers on, the ELM327 shows those frames as in its data sheet's multi-frame examples (ELM327DSJ pp42–45), and it sends the ISO-TP flow control itself (automatic flow control is the adapter default; the app never sets it). The decoder (`VehicleInfoDecoder.kt`) accepts only that exact layout and the VIN character set (ISO 3779, no I, O or Q).
+Source for `0900`/`0902`: SAE J1979 / ISO 15031-5 Service 09. On ISO 15765-4 CAN, `0900` answers `49 00` plus a four-byte bitmap of PIDs 01–20 (PID 02 is bit 6 of the first byte) and `0902` answers `49 02 01` plus 17 ASCII characters, 20 bytes delivered as an ISO-TP first frame and two consecutive frames. With headers on, the ELM327 shows those frames as in its data sheet's multi-frame examples (ELM327DSJ pp42–45), and it sends the ISO-TP flow control itself (automatic flow control is the documented adapter default restored by generic live startup). The decoder (`VehicleInfoDecoder.kt`) accepts only that exact layout and the VIN character set (ISO 3779, no I, O or Q).
 
 Limits, chosen to be conservative rather than complete:
 
@@ -61,7 +62,7 @@ The saved scanner's name and Bluetooth address are kept in app-private `SharedPr
 - **Porsche** (WMIs WP0, WP1). Profiles: Cayenne 9PA (2003–2010), 92A (2011–2018), 9YA (2019 and later). Capabilities: the [module part-number experiment](IDENTIFICATION_EXPERIMENT.md), *Research only* and only with the 92A confirmed on this connection; oil service, intermediate inspection and main inspection counters, each listed separately as unavailable (no verified definition, issue #58, and module identity required); service resets, not supported.
 - **Subaru** (WMIs JF1, JF2, 4S3, 4S4). Profiles: BRZ ZC6 (2013–2020), ZD8 (2022 and later). No Subaru-specific capability; generic scans cover the BRZ.
 
-The experiment is unchanged from #64: same fixed requests, explicit review, separate connection, persisted power-cycle guard, and the deferred v5 `NO DATA` after manual flow control. What changed is how it is reached: only from the Porsche section, and only while the current connection's VIN says Porsche (or the user chose Porsche without a VIN) and the user confirmed the 92A. A remembered scanner or a previous car never enables it.
+The [v6 experiment](IDENTIFICATION_EXPERIMENT.md) uses adapter-managed flow control on the same two fixed routes. It retains explicit review, a separate connection and the persisted power-cycle guard. It can run only from the Porsche section when the current VIN indicates Porsche (or the user chose Porsche without a VIN) and the user confirmed the 92A. A remembered scanner or a previous car never enables it.
 
 ## Adding a manufacturer or capability
 
@@ -83,7 +84,8 @@ Exercised in host software (core JVM tests and Robolectric app tests, constructe
 
 Not exercised, needs the owner's phone and cars under the [live-test gate](LIVE_TEST_GATE.md):
 
+- Whether the real scanner restores ordinary framing, routing and flow control after the experiment. The software test models retained scanner settings across sockets.
 - Bluetooth reconnection behaviour of the real adapter, including closing the vehicle connection and immediately reopening one for the experiment or bench check.
 - Whether the BRZ and the Cayenne advertise and answer `0900`/`0902` through this adapter, and the real reply timing.
 - The permission prompt and saved-scanner behaviour across real app restarts on the S24.
-- The deferred experiment timing issue is untouched and still unresolved.
+- Whether this adapter implements mode 1 flow control, delivers both complete replies and restores its defaults on the next connection.

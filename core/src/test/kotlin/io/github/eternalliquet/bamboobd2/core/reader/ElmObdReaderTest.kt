@@ -611,6 +611,21 @@ class ElmObdReaderTest {
     }
 
     @Test
+    fun unrelatedRejectionsForEveryRequestDoNotMakeACompleteScan() = runTest {
+        val unrelated = "7EA 03 7F 00 11 00 00 00 00\r\r>"
+        val r = session(script(init + listOf(
+            step("0100", 10L to unrelated), step("ATDPN", 10L to "A6\r\r>"),
+            step("03", 10L to unrelated), step("07", 10L to unrelated),
+        ))).record
+        assertEquals(SessionOutcome.FAILED, r.outcome)
+        assertFalse(r.complete)
+        assertTrue(r.readNothing)
+        assertTrue(r.dtcKindsRead.isEmpty())
+        assertEquals(2, r.events.count { it.kind == SessionController.CODES_NOT_READ })
+        assertEquals(r, (SessionCodec.decode(SessionCodec.encode(r)) as DecodeResult.Ok).record)
+    }
+
+    @Test
     fun busInitFailureOnEveryRequestReadsNothingAndNeverClaimsNoCodes() = runTest {
         // Shaped like the owner's 2026-10-29 captures: each request ends in "BUS INIT: ...ERROR".
         val busInitError = arrayOf(30L to "BUS INIT: ", 750L to ".", 1_350L to ".", 1_950L to ".", 2_900L to "ERROR\r\r>")
@@ -622,7 +637,7 @@ class ElmObdReaderTest {
             step("07", *busInitError),
         )
         val r = session(script(steps)).record
-        assertEquals(SessionOutcome.COMPLETE, r.outcome)
+        assertEquals(SessionOutcome.FAILED, r.outcome)
         assertTrue(r.readNothing)
         assertFalse(r.allCodesRead)
         assertTrue(r.dtcKindsRead.isEmpty())

@@ -38,11 +38,11 @@ class PorscheService : ManufacturerService {
             requirements = listOf(Requirement.Make(Porsche.MAKE), cayenne),
             implementation = Implementation.ResearchExperiment(
                 IdentificationExperiment.PLAN_ID,
-                "Research only. After you review it, sends two fixed part-number reads. " +
+                "Research only. After review, the app attempts two fixed part-number reads with automatic scanner flow control. " +
                     "Results don't confirm which modules answered or any maintenance support.",
             ),
             source = "Issue #64 / PR #65. Prepared from one owner's 2014 Cayenne S; the two routes are hypotheses. " +
-                "The latest owner run stopped with NO DATA after flow control (deferred).",
+                "Issue #74 replaces manual flow control after an incomplete reply. Vehicle confirmation is pending.",
         ),
         CapabilityDefinition("porsche.cayenne92a.oil-service-read", "Oil service counter",
             listOf(Requirement.Make(Porsche.MAKE), cayenne, cluster), Implementation.None(noDefinition), "Issue #58"),

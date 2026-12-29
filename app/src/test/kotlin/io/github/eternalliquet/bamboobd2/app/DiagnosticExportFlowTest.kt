@@ -66,7 +66,25 @@ class DiagnosticExportFlowTest {
         return (0 until array.length()).map { array.getJSONObject(it) }
     }
 
-    @Test fun oneConnectionLogsIdentificationAndAFailedScanAndSurvivesRestart() {
+    @Test fun noValidVehicleReplyFailsInTheLogAndCaptureAndClosesTheSocket() {
+        clearLog()
+        val unrelated = "7EA 03 7F 00 11 00 00 00 00\r\r>"
+        socket = ScriptedElmSocket(TestCars.setup + mapOf("0100" to unrelated, "03" to unrelated, "07" to unrelated))
+        vm.connectForTest()
+        assertTrue(vm.startLive())
+        idleUntil(20) { vm.session.value is SessionState.Finished && !vm.vehicle.leased }
+        val record = (vm.session.value as SessionState.Finished).record
+        assertTrue(socket.isClosed)
+        assertFalse(record.complete)
+        assertTrue(record.readNothing)
+        assertTrue(vm.captures.value.getValue(record.id).contains("outcome FAILED"))
+        val doc = exportJson()
+        val log = events(doc, doc.getJSONArray("sessions").length() - 1)
+        val end = log.single { it.getString("kind") == "operation_end" && it.getString("operation") == "scan" }
+        assertEquals("FAILED", end.getString("outcome"))
+    }
+
+    @Test fun oneConnectionLogsIdentificationAndAPartialScanAndSurvivesRestart() {
         clearLog()
         // The scan's stored-code request gets a negative reply the decoder rejects, as in the owner's report.
         socket = ScriptedElmSocket(TestCars.cayenne + mapOf("03" to "7E8 03 7F 03\r\r>", "07" to "NO DATA\r\r>"))
@@ -84,6 +102,10 @@ class DiagnosticExportFlowTest {
         assertEquals("session_end", kinds.last())
         val operations = log.filter { it.getString("kind") == "operation_start" }.map { it.getString("operation") }
         assertEquals(listOf("identification", "scan"), operations)
+        val end = log.single { it.getString("kind") == "operation_end" && it.getString("operation") == "scan" }
+        assertEquals("PARTIAL", end.getString("outcome"))
+        val record = (vm.session.value as SessionState.Finished).record
+        assertTrue(vm.captures.value.getValue(record.id).contains("outcome PARTIAL"))
         val requests = log.filter { it.getString("kind") == "exchange" }.map { it.getString("request") }
         // Every request the socket received is logged once, in order, and nothing else was sent.
         assertEquals(writes.split('\r').filter { it.isNotEmpty() }, requests)

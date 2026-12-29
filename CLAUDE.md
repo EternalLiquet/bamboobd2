@@ -1,6 +1,6 @@
 # Claude Code workflow
 
-Follow `AGENTS.md` and `docs/WORKFLOW.md`. Implement requested software changes within scope without a separate edit approval. Keep the review, privacy and hardware requirements in force.
+Follow `AGENTS.md` and `docs/WORKFLOW.md`. Implement requested software changes within scope without a separate edit approval. Use the review loop and final independent whole-PR review in the workflow, then merge the verified head unless the owner has asked to hold it. Keep privacy and hardware requirements in force.
 
 Sonnet 5 owns planning, integration, and verification. Use the configured Opus 5.5 advisor for substantive plan review before locking a plan, after the same normalized error occurs twice, and before completion. Record actual advice and any evidence-backed disagreement. Advisor timing is model-driven, so these are instructions rather than an enforced scheduler. If a required review is unavailable, disclose that gap; do not claim it occurred.
 

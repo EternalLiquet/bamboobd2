@@ -8,9 +8,11 @@ Optional context for people with access: [`gpt-projects-files/bamboobd2`](https:
 
 ## Software changes
 
-Inspect the current code and issues, then implement the requested software changes and their tests directly. The owner’s request covers routine edits and review fixes within scope. No file-by-file preapproval or separate “go” is required. Follow [the review workflow](docs/WORKFLOW.md). Keep hardware use, publication of private data and merges within the owner's explicit authorization.
+Inspect the current code and issues, then implement the requested software changes and their tests directly. The owner’s request covers routine edits and review fixes within scope. No file-by-file preapproval or separate “go” is required. Hardware use and sharing private data still require explicit authorization.
 
-The prior handoffs for [#27](https://github.com/EternalLiquet/bamboobd2/issues/27), [#41](https://github.com/EternalLiquet/bamboobd2/issues/41), [#44](https://github.com/EternalLiquet/bamboobd2/issues/44) and [#58](https://github.com/EternalLiquet/bamboobd2/issues/58) covered those deliveries only. They grant no continuing merge, hardware, security, permission or dependency exceptions.
+**PR review and merge.** Follow [the review workflow](docs/WORKFLOW.md) for every PR. Review the diff, fix material issues, run the relevant checks and repeat until no material issues remain. Then have a fresh independent agent compare the entire PR with the linked issues and review the exact final commit. If the head changes, repeat the review and checks. Once the final review and checks pass and branch rules allow, merge without a separate owner approval unless the owner has asked to hold the PR.
+
+The prior handoffs for [#27](https://github.com/EternalLiquet/bamboobd2/issues/27), [#41](https://github.com/EternalLiquet/bamboobd2/issues/41), [#44](https://github.com/EternalLiquet/bamboobd2/issues/44) and [#58](https://github.com/EternalLiquet/bamboobd2/issues/58) covered those deliveries only. They grant no continuing hardware, security, permission or dependency exceptions.
 
 Default to offline and read-only. Never transmit to a vehicle, reset service state, clear DTCs, perform routines or actuator tests, request security access, code an ECU, or flash firmware as an ordinary software task. Do not store raw VINs, private details, credentials, keys, proprietary diagnostic datasets, or unapproved raw vehicle captures in Git. Do not infer Porsche support from generic OBD-II or VAG support.
 

@@ -65,6 +65,82 @@ class VehicleStartupFlowTest {
 
     private fun context() = ((vm.connection.value as ConnectionState.Ready).vehicle as VehicleStatus.Known).context
 
+    @Test fun genericDiscoveryRestoresAdapterStateLeftByTheExperiment() {
+        // One simulated scanner across two sockets. Acknowledging the guard deliberately
+        // leaves all routing and formatting state intact until the new setup restores it.
+        var raw = false
+        var header: String? = null
+        var filter: String? = null
+        var customFlow = false
+        var automaticProtocol = false
+        fun reply(command: String): String? {
+            when {
+                command == "ATD" -> {
+                    raw = false
+                    header = null
+                    filter = null
+                    customFlow = false
+                    automaticProtocol = false
+                }
+                command == "ATCAF0" -> raw = true
+                command.startsWith("ATSH") -> header = command.drop(4)
+                command.startsWith("ATCRA") -> filter = command.drop(5)
+                command == "ATFCSM1" -> customFlow = true
+                command == "ATSP0" -> automaticProtocol = true
+                command == "ATI" -> return "ELM327 simulated\r>"
+                command == "0322F18700000000" -> return "$filter 10 0E 62 F1 87 54 45 53\r>"
+                command == "0100" && (raw || header != null || filter != null || customFlow || !automaticProtocol) ->
+                    return "793 03 7F 00 11\r>"
+            }
+            return TestCars.brz[command] ?: if (command.startsWith("AT")) "OK\r>" else null
+        }
+
+        sockets += ScriptedElmSocket(TestCars.cayenne)
+        val experiment = ScriptedElmSocket(replyTo = ::reply).also { sockets += it }
+        val next = ScriptedElmSocket(replyTo = ::reply).also { sockets += it }
+        vm.connectForTest()
+        vm.confirmProfile(Porsche.CAYENNE_92A.id)
+        assertTrue(vm.startExperiment(reviewed = true))
+        idleUntil(20) { !vm.experiment.value.busy }
+        assertTrue(experiment.isClosed)
+        assertTrue(experiment.writes().endsWith("0322F18700000000\r"))
+        assertTrue(raw && customFlow && header == "729" && filter == "793")
+        assertTrue(vm.experimentReuseRequired.value)
+        assertFalse(vm.connectVehicle())
+        assertTrue(next.writes().isEmpty())
+        vm.confirmExperimentAdapterPowerCycle()
+        assertTrue(vm.connectVehicle())
+        idleUntil(20) { vm.connection.value is ConnectionState.Ready }
+        assertEquals(TestCars.IDENTIFY_WITH_VIN, next.writes())
+        assertEquals("Subaru", context().make.entryOrNull!!.make)
+    }
+
+    @Test fun rejectedSetupClosesSocketBeforeDiscoveryAndShowsRecovery() {
+        for (command in listOf("ATPC", "ATD", "ATSP0")) {
+            val bad = ScriptedElmSocket(TestCars.brz + (command to "?\r>")).also { sockets += it }
+            assertTrue(vm.chooseScanner(TEST_SCANNER))
+            idleUntil(10) { vm.connection.value is ConnectionState.Disconnected }
+            assertTrue(bad.isClosed)
+            assertEquals(TestCars.DISCOVERY.substringBefore("$command\r") + "$command\r", bad.writes())
+            assertTrue((vm.connection.value as ConnectionState.Disconnected).detail.orEmpty().contains(command))
+            assertFalse(vm.startLive())
+            assertFalse(vm.startRecording())
+            waitForText("The scanner refused a setup command.")
+            rule.onNodeWithText("Connect").assertIsEnabled()
+        }
+    }
+
+    @Test fun cancellingWhileRestoringDefaultsNeverSendsMoreCommands() {
+        val held = ScriptedElmSocket(TestCars.brz, hold = setOf("ATD")).also { sockets += it }
+        assertTrue(vm.chooseScanner(TEST_SCANNER))
+        idleUntil(10) { held.writes().endsWith("ATD\r") }
+        vm.disconnectVehicle()
+        assertTrue(held.isClosed)
+        ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
+        assertEquals("ATPC\rATD\r", held.writes())
+        assertFalse(vm.startLive())
+    }
+
     @Test fun latePermissionResultCannotOpenASecondConnection() {
         val car = ScriptedElmSocket(TestCars.cayenne).also { sockets += it }
         val unexpected = ScriptedElmSocket(TestCars.brz).also { sockets += it }

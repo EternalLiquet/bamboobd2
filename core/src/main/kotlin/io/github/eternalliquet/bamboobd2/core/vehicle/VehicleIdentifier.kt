@@ -21,8 +21,8 @@ sealed interface IdentificationResult {
  * The bounded, generic identification sequence for a fresh connection. It reuses the
  * normal reader, so it shares that reader's serialization, deadlines and retry rule:
  *
- * 1. Adapter setup (`ATE0`, `ATL0`, `ATH1`, `ATSP0`) and Mode 01 discovery (`0100`,
- *    `ATDPN`, then only the support pages the vehicle advertises), exactly as a scan.
+ * 1. On a live socket close the last protocol and restore defaults (`ATPC`, `ATD`).
+ *    Then use the same checked adapter setup and Mode 01 discovery as a scan.
  * 2. `0900` once, on 11-bit CAN only.
  * 3. `0902` once, only if a responder advertised PID 02.
  *
@@ -37,7 +37,7 @@ class VehicleIdentifier(private val reader: ElmObdReader, private val budgetMill
 
     private suspend fun run(): IdentificationResult {
         val supported = try {
-            reader.open()
+            reader.openForIdentification()
             reader.readSupportedPids().also { reader.checkDiscoveryCompleted() }
         } catch (e: ReaderStoppedException) {
             return IdentificationResult.Stopped(e.reason, e.message.orEmpty())

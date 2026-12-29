@@ -19,6 +19,7 @@ import io.github.eternalliquet.bamboobd2.core.model.DtcKind
 import io.github.eternalliquet.bamboobd2.core.protocol.Mode01Catalog
 import io.github.eternalliquet.bamboobd2.core.model.Reading
 import io.github.eternalliquet.bamboobd2.core.model.ReadingResult
+import io.github.eternalliquet.bamboobd2.core.model.ScanStatus
 import io.github.eternalliquet.bamboobd2.core.model.SessionOutcome
 import io.github.eternalliquet.bamboobd2.core.model.SessionRecord
 import io.github.eternalliquet.bamboobd2.core.model.SupportedPids
@@ -137,27 +138,13 @@ fun SessionResults(record: SessionRecord, showStatus: Boolean, showReadings: Boo
 }
 
 @Composable
-fun statusText(record: SessionRecord): String {
-    if (!record.readNothing) return statusText(record.outcome)
-    // Never "Complete" or "partial results" when the car gave nothing.
-    return stringResource(
-        when (record.outcome) {
-            SessionOutcome.COMPLETE -> R.string.status_nothing_read
-            SessionOutcome.CANCELLED -> R.string.status_cancelled_nothing
-            SessionOutcome.FAILED -> R.string.status_failed_nothing
-            SessionOutcome.DISCONNECTED -> R.string.status_disconnected_nothing
-            null -> R.string.reading_progress
-        },
-    )
-}
-
-@Composable
-fun statusText(outcome: SessionOutcome?): String = stringResource(
-    when (outcome) {
-        SessionOutcome.COMPLETE -> R.string.status_complete
-        SessionOutcome.CANCELLED -> R.string.status_cancelled
-        SessionOutcome.FAILED -> R.string.status_failed
-        SessionOutcome.DISCONNECTED -> R.string.status_disconnected
+fun statusText(record: SessionRecord): String = stringResource(
+    when (record.scanStatus) {
+        ScanStatus.COMPLETE -> R.string.status_complete
+        ScanStatus.PARTIAL -> R.string.status_partial
+        ScanStatus.CANCELLED -> if (record.readNothing) R.string.status_cancelled_nothing else R.string.status_cancelled
+        ScanStatus.FAILED -> if (record.readNothing) R.string.status_failed_nothing else R.string.status_failed
+        ScanStatus.DISCONNECTED -> if (record.readNothing) R.string.status_disconnected_nothing else R.string.status_disconnected
         null -> R.string.reading_progress
     },
 )

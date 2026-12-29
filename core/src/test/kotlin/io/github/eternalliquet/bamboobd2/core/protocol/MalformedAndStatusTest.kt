@@ -37,6 +37,19 @@ class MalformedAndStatusTest {
     }
 
     @Test
+    fun unrelatedNegativesAreInvalidInEitherOrderAndDoNotEraseAnotherRespondersReading() {
+        val valid = "7E8 03 7F 03 11"
+        val unrelated = "7E9 03 7F 00 11"
+        for (reply in listOf("$valid\r$unrelated\r>", "$unrelated\r$valid\r>")) {
+            assertTrue(run(VehicleRequest.STORED_DTCS, reply, ProtocolForm.CAN_11BIT, headers = true) is ObdResult.Malformed)
+        }
+        val result = run(VehicleRequest.COOLANT_TEMP, "7E8 03 41 05 7B\r$unrelated\r>", ProtocolForm.CAN_11BIT, headers = true)
+            as ObdResult.Reading
+        assertEquals(listOf(EcuValue("7E8", 83.0)), result.perEcu)
+        assertTrue(result.failures.single().contains("invalid negative response"))
+    }
+
+    @Test
     fun canFramesWithHeadersRejectBadSequences() {
         val bad = listOf(
             "7E8 21 04 20 C1 23 00 00 00\r\r>", // consecutive frame without a first frame

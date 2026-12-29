@@ -75,13 +75,8 @@ class LiveReadTest {
     private companion object {
         val device = TEST_SCANNER
         // Shaped like the ELM327 data sheet's CAN examples. Synthetic, not from a car.
-        val carReplies = mapOf(
-            "ATE0" to "ATE0\rOK\r\r>",
-            "ATL0" to "OK\r\r>",
-            "ATH1" to "OK\r\r>",
-            "ATSP0" to "OK\r\r>",
+        val carReplies = TestCars.setup + mapOf(
             "0100" to "SEARCHING...\r7E8 06 41 00 BE 1F B8 10\r\r>",
-            "ATDPN" to "A6\r\r>",
             // Generic discovery answers; Mode 09 does not, so identification leaves the car unidentified.
             "0900" to "NO DATA\r\r>",
             "03" to "7E8 04 43 01 01 33\r\r>",
@@ -218,7 +213,7 @@ class LiveReadTest {
         val unknownVm = scan(unknown, ReadScope.FULL)
         val unknownRecord = (unknownVm.session.value as SessionState.Finished).record
         // No responder in discovery: identification asks nothing else.
-        assertEquals("ATE0\rATL0\rATH1\rATSP0\r0100\rATDPN\r" + "ATE0\rATL0\rATH1\rATSP0\r0100\rATDPN\r03\r07\r", unknown.writes())
+        assertEquals(TestCars.DISCOVERY + "ATE0\rATL0\rATH1\rATSP0\r0100\rATDPN\r03\r07\r", unknown.writes())
         assertEquals(SupportedPids.Unknown, unknownRecord.supportedPids)
         assertTrue(unknownRecord.readings.isEmpty())
         assertFalse(unknownRecord.readings.any { it.result is ReadingResult.Value })
@@ -241,8 +236,9 @@ class LiveReadTest {
         )
         val live = scan(socket)
         val record = (live.session.value as SessionState.Finished).record
-        assertEquals("ATE0\rATL0\rATH1\rATSP0\r0100\rATDPN\r" + "ATE0\rATL0\rATH1\rATSP0\r0100\rATDPN\r03\r07\r", socket.writes())
+        assertEquals(TestCars.DISCOVERY + "ATE0\rATL0\rATH1\rATSP0\r0100\rATDPN\r03\r07\r", socket.writes())
         assertTrue(record.readNothing)
+        assertEquals(SessionOutcome.FAILED, record.outcome)
         assertTrue(!record.allCodesRead)
 
         // Save it where the activity's ViewModel reads, then reopen it on screen.
@@ -250,14 +246,14 @@ class LiveReadTest {
         val dir = vm.getApplication<Application>().filesDir.resolve("sessions").also { it.deleteRecursively() }
         FileSessionStore(dir).save(record)
         rule.onNodeWithText("Saved sessions").performScrollTo().performClick()
-        val entry = "LIVE · bluetooth:classic · Finished, but nothing was read from the car"
+        val entry = "LIVE · bluetooth:classic · Scan failed: nothing was read"
         waitForSavedRow(entry)
         rule.onNodeWithText(entry).performClick()
         rule.waitUntil(5_000) {
             ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS)
             rule.onAllNodes(hasText("Adapter protocol: 3: ISO 9141-2 (5 baud init), fixed setting")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("Finished, but nothing was read from the car").performScrollTo()
+        rule.onNodeWithText("Scan failed: nothing was read").performScrollTo()
         rule.onNodeWithText("Code list not read (stored: adapter reported BUS INIT: ...ERROR)").performScrollTo()
         rule.onNodeWithText("Code list not read (pending: adapter reported BUS INIT: ...ERROR)").performScrollTo()
         rule.onNodeWithText("Supported-reading map not read: adapter reported BUS INIT: ...ERROR").performScrollTo()
@@ -300,7 +296,7 @@ class LiveReadTest {
             ShadowLooper.idleMainLooper(200, TimeUnit.MILLISECONDS)
             vm.connection.value is ConnectionState.Disconnected
         }
-        rule.onNodeWithText("Identification stopped. Connect again to continue.").assertExists()
+        rule.onNodeWithText("Check scanner power and tap Connect.", substring = true).assertExists()
         rule.onNodeWithText("Connect").performScrollTo().assertExists()
         rule.onNodeWithText("Scan this car").assertIsNotEnabled()
         assertFalse(vm.startLive())

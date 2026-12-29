@@ -126,7 +126,7 @@ private fun recordingObservation(row: RecordingSeriesReport?): String = if (row 
 @Composable
 private fun Metadata(record: SessionRecord) {
     Text(stringResource(R.string.compare_source_outcome, record.provenance.toString(),
-        record.outcome?.toString() ?: stringResource(R.string.compare_unknown_outcome)))
+        if (record.outcome == null) stringResource(R.string.compare_unknown_outcome) else statusText(record)))
     Text(stringResource(R.string.compare_started, time(record.startedAt)))
     Text(stringResource(R.string.compare_ended, record.endedAt?.let(::time) ?: stringResource(R.string.compare_unknown_time)))
 }

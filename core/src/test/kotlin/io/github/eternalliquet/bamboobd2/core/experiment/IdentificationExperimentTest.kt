@@ -15,9 +15,12 @@ class IdentificationExperimentTest {
         assertEquals(listOf("0322F18700000000", "0322F18700000000"), t.writes.filter { !it.startsWith("AT") })
         assertEquals(listOf("ATPC", "ATD", "ATM0", "ATI", "ATE0", "ATL0", "ATS1", "ATH1", "ATD0",
             "ATR1", "ATAT0", "ATST7D", "ATTP6", "ATCAF0", "ATCFC0", "ATCEA", "ATAL",
-            "ATSH729", "ATCRA793", "ATBI", "0322F18700000000", "ATPC", "ATCAF0", "ATCFC0", "ATCEA", "ATAL",
-            "ATSH714", "ATCRA77E", "ATBI", "0322F18700000000"), t.writes)
-        assertFalse(t.writes.any { it.startsWith("ATFC") || it == "ATCFC1" })
+            "ATSH729", "ATCRA793", "ATFCSH729", "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATBI", "0322F18700000000",
+            "ATCFC0", "ATPC", "ATCAF0", "ATCEA", "ATAL", "ATSH714", "ATCRA77E", "ATFCSH714",
+            "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATBI", "0322F18700000000"), t.writes)
+        assertEquals(IdentificationExperiment.commands, t.writes)
+        for (command in listOf("ATFCSH729", "ATFCSD30020A", "ATFCSM1", "ATCFC1", "30020A0000000000"))
+            assertTrue(RequestPolicy.evaluate(command) is PolicyDecision.Rejected)
         assertEquals(1000L, testScheduler.currentTime)
         assertEquals("SYNTHETIC", r.recording.provenance)
         assertTrue(r.explanation.contains("unknown", true))
@@ -31,16 +34,72 @@ class IdentificationExperimentTest {
         assertFalse(preview.contains("reported PCM"))
         assertFalse(preview.contains("717"))
         assertFalse(preview.contains("781"))
-        assertEquals("two-endpoint-f187-manual-flow-control-v5", IdentificationExperiment.PLAN_ID)
+        assertTrue(preview.contains("before the app"))
+        assertTrue(preview.contains("ATFCSH729"))
+        assertTrue(preview.contains("ATFCSH714"))
+        assertEquals("two-endpoint-f187-adapter-flow-control-v6", IdentificationExperiment.PLAN_ID)
     }
-    @Test fun firstFrameGetsOneBoundedFlowControlAndCompleteIdentity() = runTest {
-        val t = ExperimentScript("793 10 0E 62 F1 87 54 45 53\r>",
-            flowReply = "793 21 54 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r>")
-        val r = IdentificationExperiment.run(t, testScheduler.timeSource)
-        assertEquals(ExperimentOutcome.OBSERVED, r.outcome)
-        assertTrue(r.explanation.contains("TEST1234567"))
-        assertEquals(listOf("0322F18700000000", "30020A0000000000", "0322F18700000000"), t.writes.filter { !it.startsWith("AT") })
+
+    private val first = "793 10 0E 62 F1 87 54 45 53\r"
+    private val rest = "793 21 54 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r>"
+
+    @Test fun completeReplyInOneExchangeEvenAfterPendingOrSplitBetweenBytes() = runTest {
+        for (prefix in listOf("", "793 03 7F 22 78 00 00 00 00\r")) {
+            val t = ExperimentScript(prefix + first + rest, split = prefix.isNotEmpty())
+            val r = IdentificationExperiment.run(t, testScheduler.timeSource)
+            assertEquals(ExperimentOutcome.OBSERVED, r.outcome)
+            assertTrue(r.explanation.contains("TEST1234567"))
+            assertEquals(listOf("0322F18700000000", "0322F18700000000"), t.writes.filterNot { it.startsWith("AT") })
+            assertTrue(r.recording.source.contains("adapter-managed"))
+        }
     }
+
+    @Test fun unsupportedFlowControlStopsBeforeTheAffectedRead() = runTest {
+        for (reject in listOf("ATFCSH729", "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATFCSH714")) {
+            val t = ExperimentScript(reject = reject)
+            val r = IdentificationExperiment.run(t, testScheduler.timeSource)
+            assertEquals(ExperimentOutcome.STOPPED, r.outcome)
+            assertEquals(reject, t.writes.last())
+            assertTrue(r.explanation.contains(reject))
+            assertEquals(if (reject == "ATFCSH714") 1 else 0, t.writes.count { !it.startsWith("AT") })
+        }
+    }
+
+    @Test fun delayedPromptAndNoDataBothPreservePartialEvidenceWithoutHostContinuation() = runTest {
+        for (end in listOf(">", "NO DATA\r>")) {
+            val t = ExperimentScript(first, delayedEnd = end)
+            val r = IdentificationExperiment.run(t, testScheduler.timeSource)
+            assertEquals(ExperimentOutcome.STOPPED, r.outcome)
+            assertEquals(listOf("0322F18700000000"), t.writes.filterNot { it.startsWith("AT") })
+            assertEquals(listOf(0L, 520L), r.recording.steps.last().chunks.map { it.atMillis })
+            assertTrue(r.summary.contains("6/14"))
+            if (end != ">") assertTrue(r.explanation.contains("NO DATA"))
+            assertFalse(r.explanation.contains("Malformed"))
+            assertFalse(r.explanation.contains("awaiting"))
+        }
+    }
+
+    @Test fun oldManualAttemptIsInterpretedOfflineOnlyAndOnlyWhenUnambiguous() {
+        val old = "two-endpoint-f187-manual-flow-control-v5"
+        val steps = listOf(
+            ReplayStep("0322F18700000000", listOf(ReplayChunk(65, first), ReplayChunk(585, "\r>"))),
+            ReplayStep("30020A0000000000", listOf(ReplayChunk(570, "NO DATA\r\r>"))),
+        )
+        val script = ReplayScript(old, "constructed", "SYNTHETIC", "constructed", "software test", steps = steps)
+        val r = ExperimentResult(ExperimentOutcome.STOPPED, "awaiting terminal prompt", script, false,
+            requestAtMillis = listOf(0, 587))
+        val report = """{"plan":"$old","experiment":""" + r.privateReport() + "}"
+        val correction = requireNotNull(IdentificationExperiment.previousReportNote(report))
+        assertTrue(correction.contains("6/14"))
+        assertTrue(correction.contains("NO DATA"))
+        assertTrue(correction.contains("attempted"))
+        assertFalse(correction.contains("awaiting"))
+        for (other in listOf("{}", report.replace(old, IdentificationExperiment.PLAN_ID),
+            report.replace("NO DATA", "CAN ERROR"), report.replace("30020A0000000000", "unknown"),
+            report.replace("10 0E", "10 0F"), report.replace("793 ", "792 ")))
+            assertNull(IdentificationExperiment.previousReportNote(other))
+    }
+
     @Test fun malformedOrIncompleteFlowReplyStopsWithoutSecondEndpointOrRetry() = runTest {
         for (reply in listOf(
             "793 22 37 00 00 00 00 00 00\r>",
@@ -49,15 +108,15 @@ class IdentificationExperimentTest {
             "793 21 54 31 32 33 34 35 36\r>",
             "793 21 54 31 32 33 34 35 36\r793 21 37 00 00 00 00 00 00\r>",
             "793 21 54 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r793 23 00\r>",
-            "NO DATA\r>")) {
-            val t = ExperimentScript("793 10 0E 62 F1 87 54 45 53\r>", flowReply = reply)
+            first + rest, "NO DATA\r>", ">")) {
+            val t = ExperimentScript(first + reply)
             val r = IdentificationExperiment.run(t, testScheduler.timeSource)
             assertEquals(reply, ExperimentOutcome.STOPPED, r.outcome)
-            assertEquals(listOf("0322F18700000000", "30020A0000000000"), t.writes.filter { !it.startsWith("AT") })
+            assertEquals(listOf("0322F18700000000"), t.writes.filter { !it.startsWith("AT") })
             assertFalse(t.writes.contains("ATSH714"))
         }
     }
-    @Test fun firstFrameWithoutPromptOrWrongLengthNeverGetsFlowControl() = runTest {
+    @Test fun firstFrameWithoutPromptOrWrongLengthStopsBeforeB() = runTest {
         for (reply in listOf("793 10 0E 62 F1 87 54 45 53\r", "793 10 0F 62 F1 87 54 45 53\r>",
             "793 10 0E 62 F1 89 54 45 53\r>")) {
             val t = ExperimentScript(reply, stallAfter = true)
@@ -66,11 +125,11 @@ class IdentificationExperimentTest {
         }
     }
     @Test fun flowControlTimeoutNeverRetriesAndCancellationNeverSendsAnotherFrame() = runTest {
-        val t = ExperimentScript("793 10 0E 62 F1 87 54 45 53\r>", flowReply = "\r", stallAfter = true)
+        val t = ExperimentScript(first + "\r", stallAfter = true)
         val before = testScheduler.currentTime
         assertEquals(ExperimentOutcome.STOPPED, IdentificationExperiment.run(t, testScheduler.timeSource).outcome)
         assertEquals(2000L, testScheduler.currentTime - before)
-        assertEquals(listOf("0322F18700000000", "30020A0000000000"), t.writes.filter { !it.startsWith("AT") })
+        assertEquals(listOf("0322F18700000000"), t.writes.filter { !it.startsWith("AT") })
         val cancel = ExperimentScript("793 10 0E 62 F1 87 54 45 53\r", stallAfter = true)
         val job = launch { IdentificationExperiment.run(cancel, testScheduler.timeSource) }
         testScheduler.runCurrent()
@@ -224,7 +283,8 @@ class IdentificationExperimentTest {
 
 private class ExperimentScript(
     private val replyA: String = "793 04 62 F1 87 41 00 00 00\r>",
-    private val flowReply: String = "",
+    private val delayedEnd: String? = null,
+    private val reject: String? = null,
     private val setupReply: String = "OK\r>",
     private val split: Boolean = false,
     private val echo: Boolean = false,
@@ -237,13 +297,14 @@ private class ExperimentScript(
     val writes = mutableListOf<String>()
     private val queue = ArrayDeque<ByteArray>()
     private var reads = 0
+    private var sentEnd = false
     override suspend fun write(request: Request) {
         writes += request.text
         if (failWrite) throw TransportClosedException("uncertain write")
         val body = when {
+            request.text == reject -> "?\r>"
             request.text == "ATI" -> "ELM327 simulated\r>"
             request.kind == Request.Kind.ADAPTER -> setupReply
-            request.text == "30020A0000000000" -> flowReply
             reads++ == 0 -> replyA
             else -> "77E 04 62 F1 87 42 00 00 00\r>"
         }
@@ -254,6 +315,11 @@ private class ExperimentScript(
     override suspend fun read(): ByteArray? {
         delay(latencyMs)
         queue.removeFirstOrNull()?.let { return it }
+        if (reads == 1 && delayedEnd != null && !sentEnd) {
+            sentEnd = true
+            delay(520L)
+            return delayedEnd.toByteArray()
+        }
         if (repeatPending) { delay(1000L); return "793 03 7F 22 78 00 00 00 00\r".toByteArray() }
         return if (stallAfter) awaitCancellation() else null
     }
