@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -17,7 +18,6 @@ import io.github.eternalliquet.bamboobd2.app.ui.PROVENANCE_BANNER_TAG
 import java.io.File
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -43,12 +43,7 @@ class DashboardLayoutTest {
     private fun banner(text: String) = rule.onNodeWithTag(PROVENANCE_BANNER_TAG)
         .assertTextEquals(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
 
-    private fun fits(label: String) {
-        val node = rule.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
-        assertFalse(label, layouts.single().hasVisualOverflow)
-    }
+    private fun fits(label: String) = rule.onNodeWithText(label, useUnmergedTree = true).assertFullLabel()
 
     private fun action(text: String) = rule.onNodeWithText(text).performScrollTo().assertIsDisplayed().also {
         val node = it.fetchSemanticsNode()
@@ -70,13 +65,16 @@ class DashboardLayoutTest {
     }
 
     private fun dashboard(mode: String) {
+        val window = android.util.TypedValue()
+        assertTrue(rule.activity.theme.resolveAttribute(android.R.attr.windowBackground, window, true))
+        assertEquals(if (mode == "dark") 0xFF091511.toInt() else 0xFFEDF3EF.toInt(), window.data)
         val notice = rule.activity.getString(R.string.home_banner)
         val header = banner(notice)
         assertTrue(rule.onNodeWithText("BambooBD2").fetchSemanticsNode().config.contains(SemanticsProperties.Heading))
+        preview("home-$mode")
         fits("BambooBD2")
         fits(notice)
         fits("Choose scanner")
-        preview("home-$mode")
 
         val label = "CAN, one stored code"
         action(label).performClick()
@@ -89,8 +87,8 @@ class DashboardLayoutTest {
         rule.waitForIdle()
         val source = rule.activity.getString(R.string.replay_banner)
         val replay = banner(source)
-        fits(source)
         preview("results-$mode")
+        fits(source)
         rule.onNodeWithText("P0133 (stored)").performScrollTo().assertIsDisplayed()
         assertEquals(replay, banner(source))
         assertEquals(0, scanner.opens)
@@ -108,8 +106,29 @@ class DashboardLayoutTest {
         action(label).performClick()
         rule.onNodeWithText(label).assertIsSelected()
         fits(label)
+        androidx.lifecycle.ViewModelProvider(rule.activity)[AppViewModel::class.java]
+            .getApplication<android.app.Application>().filesDir.resolve("sessions").deleteRecursively()
         action("Saved sessions").performClick()
+        banner(rule.activity.getString(R.string.saved_banner))
         rule.onNodeWithText("No saved sessions yet.").performScrollTo().assertIsDisplayed()
         assertEquals(0, scanner.opens)
+    }
+}
+
+// The text semantics pass can round its own width differently from Compose's layout.
+// Check that every glyph line fits the measured node, allowing one physical pixel for rounding.
+internal fun SemanticsNodeInteraction.assertFullLabel() {
+    val node = fetchSemanticsNode()
+    val layouts = mutableListOf<TextLayoutResult>()
+    node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+    val result = layouts.single()
+    val description = "${result.layoutInput.text} measured ${node.size} layout ${result.size}"
+    assertTrue(description, result.lineCount > 0 && !result.multiParagraph.didExceedMaxLines)
+    for (line in 0 until result.lineCount) {
+        val right = result.getLineRight(line)
+        val bottom = result.getLineBottom(line)
+        assertTrue("$description line $line ends at $right x $bottom",
+            !result.isLineEllipsized(line) && result.getLineLeft(line) >= -1f &&
+                right <= node.size.width + 1f && bottom <= node.size.height + 1f)
     }
 }

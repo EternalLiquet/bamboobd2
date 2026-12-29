@@ -88,6 +88,7 @@ fun SavedSessionsScreen(vm: AppViewModel, onOpen: (String) -> Unit, onCompare: (
     BackHandler(comparing) { resetPicker() }
     DiagnosticScaffold(
         title = stringResource(R.string.saved_sessions),
+        banner = R.string.saved_banner,
         navigationIcon = { BackButton { if (comparing) resetPicker() else onBack() } },
     ) { padding ->
         LazyColumn(modifier = Modifier.padding(padding).fillMaxWidth(), contentPadding = PaddingValues(16.dp),

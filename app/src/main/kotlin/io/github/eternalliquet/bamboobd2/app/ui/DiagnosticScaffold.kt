@@ -43,6 +43,14 @@ import io.github.eternalliquet.bamboobd2.core.model.Provenance
 
 const val PROVENANCE_BANNER_TAG = "provenance_banner"
 
+/** A saved view does not know whether a scanner is connected elsewhere. */
+internal fun savedBanner(source: Provenance?): Int = when (source) {
+    Provenance.LIVE -> R.string.saved_live_banner
+    Provenance.REPLAY -> R.string.replay_banner
+    Provenance.SIMULATED -> R.string.simulated_banner
+    null -> R.string.saved_banner
+}
+
 /** Keep the source or screen-specific safety notice above the scrolling content. */
 @Composable
 fun DiagnosticScaffold(

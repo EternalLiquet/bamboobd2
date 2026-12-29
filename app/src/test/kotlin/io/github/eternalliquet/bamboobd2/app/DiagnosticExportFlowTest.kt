@@ -51,8 +51,11 @@ class DiagnosticExportFlowTest {
     @org.junit.After fun forgetSavedScanner() = forgetActivityScanner(rule)
     private val vm get() = ViewModelProvider(rule.activity)[AppViewModel::class.java]
 
-    /** The activity ViewModel's log directory is shared by the whole run (stale Application); start clean. */
-    private fun clearLog() = File(vm.getApplication<Application>().filesDir, "diagnostics").deleteRecursively()
+    /** Start with no previous synthetic sessions. */
+    private fun clearLog() {
+        assertEquals(rule.activity.cacheDir, vm.getApplication<Application>().cacheDir)
+        File(vm.getApplication<Application>().filesDir, "diagnostics").deleteRecursively()
+    }
 
     private fun waitForText(text: String, seconds: Long = 20) = rule.waitUntil(seconds * 1_000) {
         ShadowLooper.idleMainLooper(20, TimeUnit.MILLISECONDS)

@@ -40,7 +40,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             BambooTheme {
-                val vm: AppViewModel = viewModel()
+                // Bind private files and FileProvider to this activity's application.
+                val vm: AppViewModel = viewModel { AppViewModel(application) }
                 val nav = rememberNavController()
                 val live by vm.live.collectAsStateWithLifecycle()
                 val recordingPending by vm.recordingPending.collectAsStateWithLifecycle()

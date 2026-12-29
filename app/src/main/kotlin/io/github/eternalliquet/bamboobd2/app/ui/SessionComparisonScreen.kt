@@ -44,12 +44,17 @@ fun SessionComparisonScreen(vm: AppViewModel, firstId: String, secondId: String,
     var secondLoad by remember(secondId) { mutableStateOf<Result<SessionRecord?>?>(null) }
     LaunchedEffect(firstId) { firstLoad = loadSaved(vm, firstId) }
     LaunchedEffect(secondId) { secondLoad = loadSaved(vm, secondId) }
-    DiagnosticScaffold(title = stringResource(R.string.compare_title), navigationIcon = { BackButton(onBack) }) { padding ->
+    val first = firstLoad?.getOrNull()
+    val second = secondLoad?.getOrNull()
+    val sameSource = first?.provenance?.takeIf { it == second?.provenance }
+    DiagnosticScaffold(
+        title = stringResource(R.string.compare_title),
+        banner = savedBanner(sameSource),
+        navigationIcon = { BackButton(onBack) },
+    ) { padding ->
         Column(modifier = Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.compare_vehicle_notice), style = MaterialTheme.typography.bodyMedium)
-            val first = firstLoad?.getOrNull()
-            val second = secondLoad?.getOrNull()
             when {
                 firstLoad == null || secondLoad == null -> Text(stringResource(R.string.compare_loading))
                 first == null || second == null -> Text(stringResource(R.string.compare_unavailable))

@@ -171,8 +171,7 @@ class ReplayFlowTest {
         rule.onNodeWithText(reason).performScrollTo().assertIsDisplayed()
     }
 
-    // Where the app's ViewModel stores sessions, emptied first. Under Robolectric it can differ
-    // from this test's filesDir: the ViewModel factory keeps the first test's Application.
+    // Use the session directory owned by this activity's ViewModel.
     private fun viewModelSessionsDir() =
         ViewModelProvider(rule.activity)[AppViewModel::class.java].getApplication<Application>().filesDir.resolve("sessions")
             .also { it.deleteRecursively() }

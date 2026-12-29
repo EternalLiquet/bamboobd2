@@ -43,7 +43,6 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var exportText by remember { mutableStateOf("") }
     var reviewExport by remember { mutableStateOf(false) }
-    var identifiersReviewed by remember { mutableStateOf(false) }
     var previousReport by remember { mutableStateOf<String?>(null) }
     var previousNote by remember { mutableStateOf<String?>(null) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -71,30 +70,12 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
         lifecycle.addObserver(observer)
         onDispose { vm.stopExperiment(); lifecycle.removeObserver(observer) }
     }
-    if (reviewExport) AlertDialog(
-        onDismissRequest = { reviewExport = false },
-        title = { Text("Review before exporting") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Raw replies can contain unexpected identifiers. Export only to a destination you trust; this report is not automatically redacted.")
-                SelectionContainer {
-                    Text(exportText, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
-                }
-                Row {
-                    Checkbox(identifiersReviewed, onCheckedChange = { identifiersReviewed = it })
-                    Text("I reviewed this report for private identifiers.")
-                }
-            }
-        },
-        confirmButton = { Button(colors = bambooButtonColors(), enabled = identifiersReviewed, onClick = {
-            if (vm.prepareExperimentExport(exportText)) {
-                reviewExport = false
-                export.launch("BambooBD2-identification.json")
-            } else exportMessage = "No report is available to export."
-        }) { Text("Choose export destination") } },
-        dismissButton = { TextButton(onClick = { reviewExport = false }) { Text("Cancel") } },
-    )
+    if (reviewExport) IdentificationReviewDialog(exportText, onDismiss = { reviewExport = false }) {
+        if (vm.prepareExperimentExport(exportText)) {
+            reviewExport = false
+            export.launch("BambooBD2-identification.json")
+        } else exportMessage = "No report is available to export."
+    }
     DiagnosticScaffold(
         title = "Cayenne identification",
         banner = R.string.experiment_live_banner,
@@ -146,12 +127,12 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
                         ?: "The attempt stopped. Open reply details for the reason.")
                     if (state.saved) Text("Report saved privately on this phone.")
                     state.saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    OutlinedButton(onClick = { exportText = vm.experimentReport(); identifiersReviewed = false; reviewExport = true }, modifier = Modifier.fillMaxWidth()) { Text("Export private report") }
+                    OutlinedButton(onClick = { exportText = vm.experimentReport(); reviewExport = true }, modifier = Modifier.fillMaxWidth()) { Text("Export private report") }
                     // The redacted connection log, with timing, for an attempt that didn't finish.
                     if (state.result?.outcome != ExperimentOutcome.OBSERVED) DiagnosticExportButton(vm)
                 } else if (previousReport != null) {
                     previousNote?.let { Text(it) }
-                    OutlinedButton(onClick = { exportText = previousReport!!; identifiersReviewed = false; reviewExport = true }, modifier = Modifier.fillMaxWidth()) { Text("Export previous private report") }
+                    OutlinedButton(onClick = { exportText = previousReport!!; reviewExport = true }, modifier = Modifier.fillMaxWidth()) { Text("Export previous private report") }
                 }
             }
             if (state.result != null || state.phase != "Choose your paired scanner") {
@@ -163,4 +144,29 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
             exportMessage?.let { Text(it) }
         }
     }
+}
+
+@Composable
+internal fun IdentificationReviewDialog(exportText: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    var identifiersReviewed by remember(exportText) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Review before exporting") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Raw replies can contain unexpected identifiers. Export only to a destination you trust; this report is not automatically redacted.")
+                SelectionContainer {
+                    Text(exportText, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
+                }
+                Row {
+                    Checkbox(identifiersReviewed, onCheckedChange = { identifiersReviewed = it })
+                    Text("I reviewed this report for private identifiers.")
+                }
+            }
+        },
+        confirmButton = { Button(colors = bambooButtonColors(), enabled = identifiersReviewed,
+            onClick = onConfirm) { Text("Choose export destination") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
