@@ -51,6 +51,23 @@ class OfflineDiagnosticsTest {
         assertEquals(ExchangeStatus.MISMATCH, wrong.exchanges.single().responses.single().status)
     }
 
+    @Test fun terminalDisconnectInvalidatesSubsequentStepsButKeepsEarlierEvidence() {
+        val original = OfflineExample.recording()
+        val steps = original.script.steps.toMutableList()
+        steps[0] = steps[0].copy(disconnectAfterMillis = 16) // First reply completed at 15 ms.
+        val report = OfflineDiagnostics.analyze(original.copy(script = original.script.copy(steps = steps)))
+        val fields = OfflineExample.definitions()
+        assertEquals(FieldStatus.VALUE, ServiceEvidence.decode(report, fields.first()).status)
+        for (index in 1..2) {
+            assertFalse(report.exchanges[index].usable)
+            assertEquals(FieldStatus.UNKNOWN, ServiceEvidence.decode(report, fields[index]).status)
+            assertEquals(steps[index].chunks, report.recording.script.steps[index].chunks)
+        }
+        steps[0] = steps[0].copy(disconnectAfterMillis = 15)
+        val atBoundary = OfflineDiagnostics.analyze(original.copy(script = original.script.copy(steps = steps)))
+        assertFalse(atBoundary.exchanges.first().usable)
+    }
+
     @Test fun badInputIsBoundedAndMalformedBytesArePreserved() {
         assertThrows(IllegalArgumentException::class.java) { ManufacturerRecording.parse(" ".repeat(ManufacturerRecording.MAX_JSON_CHARS + 1)) }
         val badTime = recording("garbage>").let { it.copy(script = it.script.copy(steps = listOf(ReplayStep("22F187", listOf(ReplayChunk(-1,"garbage>")))))) }
