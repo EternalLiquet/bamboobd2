@@ -22,10 +22,11 @@ internal val TEST_SCANNER = BondedDevice("VEEPEAK", "00:11:22:33:44:55")
  * Constructed data only, never from a vehicle.
  */
 internal class ScriptedElmSocket(
-    private val replies: Map<String, String>,
+    replies: Map<String, String> = emptyMap(),
     private val connectError: IOException? = null,
     gatedConnect: Boolean = false,
     private val hold: Set<String> = emptySet(),
+    private val replyTo: (String) -> String? = replies::get,
 ) : RfcommSocket {
     val connectEntered = CountDownLatch(1)
     val closed = CountDownLatch(1)
@@ -48,7 +49,7 @@ internal class ScriptedElmSocket(
             if (b != '\r'.code) { line.append(b.toChar()); return }
             val command = line.toString()
             line.setLength(0)
-            val reply = replies[command] ?: return
+            val reply = replyTo(command) ?: return
             if (command in hold) Thread {
                 if (release.await(30, TimeUnit.SECONDS)) toApp.push(reply)
             }.start() else toApp.push(reply)
@@ -110,7 +111,11 @@ internal class ScannerPlatform(
 
 /** Constructed replies, shaped like the ELM327 data sheet's CAN examples. */
 internal object TestCars {
-    val setup = mapOf("ATE0" to "ATE0\rOK\r\r>", "ATL0" to "OK\r\r>", "ATH1" to "OK\r\r>", "ATSP0" to "OK\r\r>", "ATDPN" to "A6\r\r>")
+    val setup = mapOf(
+        "ATPC" to "ATPC\rOK\r\r>", "ATD" to "OK\r\n\r\n>",
+        "ATE0" to "ATE0\rOK\r\r>", "ATL0" to "OK\r\r>", "ATH1" to "OK\r\r>",
+        "ATSP0" to "OK\r\r>", "ATDPN" to "A6\r\r>",
+    )
 
     /** Synthetic VINs with real manufacturer codes and model-year codes only. */
     const val CAYENNE_VIN = "WP1AA2A2XELA00001"
@@ -142,8 +147,9 @@ internal object TestCars {
         "07" to "7E8 02 47 00\r\r>",
     )
 
-    const val IDENTIFY_WITH_VIN = "ATE0\rATL0\rATH1\rATSP0\r0100\rATDPN\r0900\r0902\r"
-    const val IDENTIFY_NO_VIN = "ATE0\rATL0\rATH1\rATSP0\r0100\rATDPN\r0900\r"
+    const val DISCOVERY = "ATPC\rATD\rATE0\rATL0\rATH1\rATSP0\r0100\rATDPN\r"
+    const val IDENTIFY_NO_VIN = DISCOVERY + "0900\r"
+    const val IDENTIFY_WITH_VIN = IDENTIFY_NO_VIN + "0902\r"
 }
 
 internal fun idleUntil(seconds: Long, description: String = "condition", condition: () -> Boolean) {

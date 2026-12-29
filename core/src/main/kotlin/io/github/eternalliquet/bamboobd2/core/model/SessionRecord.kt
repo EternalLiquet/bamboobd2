@@ -148,6 +148,9 @@ enum class SessionOutcome {
 @Serializable
 data class SessionEvent(val atMillis: Long, val kind: String, val detail: String = "")
 
+/** Diagnostic result for display and export. The serialized outcome still tracks execution. */
+enum class ScanStatus { COMPLETE, PARTIAL, FAILED, CANCELLED, DISCONNECTED }
+
 /**
  * Schema v1 session record, as described in docs/ANDROID_MILESTONE_1.md. v1 also
  * carries [dtcKindsRead] and the FAILED outcome. v1 is unreleased; a file
@@ -174,8 +177,8 @@ data class SessionRecord(
 ) {
     /**
      * True when the car gave nothing usable: no supported-PID map, no code list
-     * read, no codes and no reading value. A session can be COMPLETE and still read
-     * nothing, for example when the adapter could not initialize the bus.
+     * read, no codes and no reading value. Older sessions can be COMPLETE and
+     * still contain no replies, for example when bus initialization failed.
      */
     val readNothing: Boolean
         get() = supportedPids == SupportedPids.Unknown && dtcKindsRead.isEmpty() && dtcs.isEmpty() &&
@@ -185,6 +188,36 @@ data class SessionRecord(
     /** True when both stored and pending codes were read, so an empty list means none were reported. */
     val allCodesRead: Boolean
         get() = DtcKind.STORED in dtcKindsRead && DtcKind.PENDING in dtcKindsRead
+
+    /** Only expect a reply when this PID was requested and the responder advertised it. */
+    fun missingResponders(pid: String): List<String> {
+        val map = supportedPids as? SupportedPids.Known ?: return emptyList()
+        val rows = readings.filter { it.pid == pid }
+        if (rows.none { it.result != ReadingResult.Unsupported && it.result != ReadingResult.UnknownCapability }) {
+            return emptyList()
+        }
+        return map.pages.mapNotNull { it.ecu }.distinct().filter { ecu ->
+            map.capability(pid, ecu).capability == Capability.SUPPORTED_AND_DECODABLE &&
+                rows.none { (it.result as? ReadingResult.Value)?.ecu == ecu }
+        }.sorted()
+    }
+
+    /** Computed on reopen too, so historical snapshots need no migration. */
+    val scanStatus: ScanStatus?
+        get() = when (outcome) {
+            null -> null
+            SessionOutcome.CANCELLED -> ScanStatus.CANCELLED
+            SessionOutcome.DISCONNECTED -> ScanStatus.DISCONNECTED
+            SessionOutcome.FAILED -> ScanStatus.FAILED
+            SessionOutcome.COMPLETE -> when {
+                recording != null -> ScanStatus.COMPLETE // Recordings have their own stop reason and sample counts.
+                readNothing -> ScanStatus.FAILED
+                !allCodesRead || supportedPids !is SupportedPids.Known || !supportedPids.complete -> ScanStatus.PARTIAL
+                readings.any { it.result is ReadingResult.Failed || it.result == ReadingResult.NoData } -> ScanStatus.PARTIAL
+                readings.map { it.pid }.distinct().any { missingResponders(it).isNotEmpty() } -> ScanStatus.PARTIAL
+                else -> ScanStatus.COMPLETE
+            }
+        }
 
     companion object {
         const val SCHEMA_VERSION = 2

@@ -46,6 +46,7 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
     var reviewExport by remember { mutableStateOf(false) }
     var identifiersReviewed by remember { mutableStateOf(false) }
     var previousReport by remember { mutableStateOf<String?>(null) }
+    var previousNote by remember { mutableStateOf<String?>(null) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val reviewedReport = vm.takeExperimentExport()
         if (uri != null && reviewedReport == null) {
@@ -59,7 +60,11 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
             } catch (_: Exception) { "Could not export the report. Your private copy is unchanged." }
         }
     }
-    LaunchedEffect(Unit) { previousReport = vm.savedExperimentReport() }
+    LaunchedEffect(Unit) {
+        val saved = vm.savedExperimentReport()
+        previousNote = withContext(Dispatchers.Default) { saved?.let(IdentificationExperiment::previousReportNote) }
+        previousReport = saved
+    }
     val leave = { vm.stopExperiment(); onBack() }
     BackHandler(onBack = leave)
     DisposableEffect(lifecycle) {
@@ -99,9 +104,9 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
         ) { padding ->
             Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Read complete part numbers", style = MaterialTheme.typography.headlineSmall)
+                Text("Check module part numbers", style = MaterialTheme.typography.headlineSmall)
                 Text("Read part-number information from two candidate modules. Their identities are not yet confirmed.")
-                Text("Each module gets one read and, if needed, one message asking for the rest of its reply. No vehicle settings are changed.")
+                Text("The app sends up to two reads. The scanner can automatically request more data for every accepted first frame before the app checks it. The app cannot limit how many of those messages the scanner sends.")
                 TextButton(onClick = { showPlan = !showPlan }) { Text(if (showPlan) "Hide exact requests and setup" else "Review exact requests and setup") }
                 if (showPlan) SelectionContainer {
                     Text(IdentificationExperiment.preview(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
@@ -124,7 +129,7 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
                             Text("Park securely, parking brake applied, ignition on and engine off. Use stable power and close other diagnostic apps. Stop for warnings, display disturbance or abnormal sounds.")
                             Row {
                                 Checkbox(checked = reviewed, onCheckedChange = { reviewed = it })
-                                Text("I reviewed the exact test and approve these two reads and their flow-control frames now. The car is parked and ready.", modifier = Modifier.padding(top = 8.dp))
+                                Text("I reviewed the test and approve these two reads with automatic scanner flow control. The car is parked and ready.", modifier = Modifier.padding(top = 8.dp))
                             }
                             Button(onClick = {
                                 if (vm.startExperiment(reviewed)) { reviewed = false; showTranscript = false; exportMessage = null }
@@ -138,15 +143,15 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
                             ExperimentOutcome.CANCELLED -> "Read cancelled"
                             else -> "Read stopped"
                         }, style = MaterialTheme.typography.titleMedium)
-                        Text(if (state.result?.outcome == ExperimentOutcome.OBSERVED)
-                            "Reply details are available below. Export the report for module identification; this does not confirm maintenance support."
-                        else "The attempt ended before completion. Open details for the reason, or export the report for analysis.")
+                        Text(state.result?.summary?.takeIf { it.isNotBlank() }
+                            ?: "The attempt stopped. Open reply details for the reason.")
                         if (state.saved) Text("Report saved privately on this phone.")
                         state.saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         OutlinedButton(onClick = { exportText = vm.experimentReport(); identifiersReviewed = false; reviewExport = true }, modifier = Modifier.fillMaxWidth()) { Text("Export private report") }
                         // The redacted connection log, with timing, for an attempt that didn't finish.
                         if (state.result?.outcome != ExperimentOutcome.OBSERVED) DiagnosticExportButton(vm)
                     } else if (previousReport != null) {
+                        previousNote?.let { Text(it) }
                         OutlinedButton(onClick = { exportText = previousReport!!; identifiersReviewed = false; reviewExport = true }, modifier = Modifier.fillMaxWidth()) { Text("Export previous private report") }
                     }
                 }

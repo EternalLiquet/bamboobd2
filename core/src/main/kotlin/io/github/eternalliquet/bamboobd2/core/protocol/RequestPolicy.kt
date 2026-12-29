@@ -77,7 +77,7 @@ enum class VehicleRequest(val text: String) {
 }
 
 /**
- * Owner-approved adapter configuration and information commands (2026-10-28).
+ * Adapter configuration and information commands reviewed in docs/PROTOCOL.md.
  * They configure or query the adapter itself; none sends a message to a vehicle.
  * Approval covers code and fake/replay tests only, not running them on an adapter.
  * Page numbers refer to ELM327 data sheet revision ELM327DSJ (see docs/PROTOCOL.md).
@@ -114,6 +114,12 @@ enum class AdapterCommand(val text: String) {
      * The search is adapter-originated traffic. Owner-approved 2026-10-29.
      */
     AUTO_PROTOCOL("ATSP0"),
+
+    /** Close the previous protocol before restoring the scanner's settings (#73, ELM327DSL p24). */
+    PROTOCOL_CLOSE("ATPC"),
+
+    /** Restore defaults, including custom routing and timers (#73, ELM327DSL p17). */
+    RESTORE_DEFAULTS("ATD"),
 }
 
 sealed interface PolicyDecision {

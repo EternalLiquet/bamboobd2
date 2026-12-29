@@ -2,12 +2,15 @@ package io.github.eternalliquet.bamboobd2.core.report
 
 import io.github.eternalliquet.bamboobd2.core.model.Dtc
 import io.github.eternalliquet.bamboobd2.core.model.DtcKind
+import io.github.eternalliquet.bamboobd2.core.model.PageEvidence
+import io.github.eternalliquet.bamboobd2.core.model.PageStatus
 import io.github.eternalliquet.bamboobd2.core.model.Provenance
 import io.github.eternalliquet.bamboobd2.core.model.Reading
 import io.github.eternalliquet.bamboobd2.core.model.ReadingResult
 import io.github.eternalliquet.bamboobd2.core.model.SessionEvent
 import io.github.eternalliquet.bamboobd2.core.model.SessionOutcome
 import io.github.eternalliquet.bamboobd2.core.model.SessionRecord
+import io.github.eternalliquet.bamboobd2.core.model.SupportedPids
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -102,6 +105,37 @@ class SessionSummaryTest {
                 if (status != "Read") assertFalse(report.contains("No codes reported"))
             }
         }
+    }
+
+    @Test
+    fun legacyCompleteDoesNotOverstateMissingOrPartialReplies() {
+        val old = record().copy(complete = true, outcome = SessionOutcome.COMPLETE)
+        val empty = render(old)
+        assertTrue(empty.contains("Outcome: Failed"))
+        assertFalse(empty.contains("No codes reported"))
+        val some = old.copy(dtcs = listOf(Dtc("P0133", DtcKind.STORED)))
+        assertTrue(render(some).contains("Outcome: Partial"))
+        assertTrue(render(some).contains("P0133"))
+        val valid = old.copy(supportedPids = SupportedPids.Known(emptyList()), dtcKindsRead = DtcKind.entries)
+        assertTrue(render(valid).contains("Outcome: Complete"))
+        assertTrue(render(valid).contains("No codes reported"))
+        assertTrue(render(valid.copy(readings = listOf(Reading("05", ReadingResult.NoData, 11)))).contains("Outcome: Partial"))
+    }
+
+    @Test
+    fun partialWhenOnlyOneOfTwoAdvertisingRespondersReturnsARequestedValue() {
+        val pages = listOf("7E8", "7E9").map { PageEvidence(it, "00", PageStatus.VALID, listOf("05")) }
+        val base = record().copy(schemaVersion = 2, complete = true, outcome = SessionOutcome.COMPLETE,
+            supportedPids = SupportedPids.Known(listOf("05"), pages = pages), dtcKindsRead = DtcKind.entries)
+        val codesOnly = base.copy(events = listOf(SessionEvent(11, "read_scope", "CODES_ONLY")))
+        assertTrue(render(codesOnly).contains("Outcome: Complete"))
+        val first = Reading("05", ReadingResult.Value(83.0, "°C", "7E8"), 12)
+        val second = Reading("05", ReadingResult.Value(84.0, "°C", "7E9"), 12)
+        val partial = render(base.copy(readings = listOf(first)))
+        assertTrue(partial.contains("Outcome: Partial results"))
+        assertTrue(partial.contains("83.0 °C (responder 7E8)"))
+        assertTrue(partial.contains("No value (responder 7E9)"))
+        assertTrue(render(base.copy(readings = listOf(first, second))).contains("Outcome: Complete"))
     }
 
     @Test

@@ -59,9 +59,11 @@ object ObdDecoder {
         val service = request.text.substring(0, 2).toInt(16)
         val negatives = messages.filter { it.bytes.firstOrNull() == 0x7F }
         val positives = messages - negatives.toSet()
+        fun validNegative(m: EcuMessage) = m.bytes.size == 3 && m.bytes[1] == service
         if (positives.isEmpty() && negatives.isNotEmpty()) {
+            // A matching first rejection cannot legitimize an unrelated reply later in the same batch.
+            if (!negatives.all(::validNegative)) return ObdResult.Malformed("invalid negative response")
             val first = negatives.first()
-            if (first.bytes.size != 3 || first.bytes[1] != service) return ObdResult.Malformed("invalid negative response")
             return ObdResult.Negative(first.ecu, first.bytes[1], first.bytes[2])
         }
         if (negatives.isNotEmpty() && request.text.length == 4) {
@@ -70,7 +72,12 @@ object ObdDecoder {
             val result = if (safe.isEmpty()) ObdResult.Malformed("conflicting reply from one responder")
                 else decodeMode01(request, safe)
             val failures = negatives.map {
-                "${it.ecu ?: "responder"}: ${if (it.ecu in overlapping) "duplicate or conflicting reply" else "negative response"}"
+                val reason = when {
+                    it.ecu in overlapping -> "duplicate or conflicting reply"
+                    !validNegative(it) -> "invalid negative response"
+                    else -> "negative response"
+                }
+                "${it.ecu ?: "responder"}: $reason"
             }
             return when (result) {
                 is ObdResult.SupportedPids -> result.copy(failures = result.failures + failures)

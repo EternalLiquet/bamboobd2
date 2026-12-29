@@ -3,7 +3,7 @@ package io.github.eternalliquet.bamboobd2.core.report
 import io.github.eternalliquet.bamboobd2.core.model.DtcKind
 import io.github.eternalliquet.bamboobd2.core.model.Provenance
 import io.github.eternalliquet.bamboobd2.core.model.ReadingResult
-import io.github.eternalliquet.bamboobd2.core.model.SessionOutcome
+import io.github.eternalliquet.bamboobd2.core.model.ScanStatus
 import io.github.eternalliquet.bamboobd2.core.model.SessionRecord
 import io.github.eternalliquet.bamboobd2.core.model.SupportedPids
 import io.github.eternalliquet.bamboobd2.core.session.SessionController
@@ -24,11 +24,12 @@ object SessionSummary {
             else -> "Unknown (older record or missing scope)"
         }
         val provenance = provenanceLabel(record.provenance)
-        val outcome = when (record.outcome) {
-            SessionOutcome.COMPLETE -> "Complete"
-            SessionOutcome.CANCELLED -> "Cancelled"
-            SessionOutcome.FAILED -> "Stopped by an error"
-            SessionOutcome.DISCONNECTED -> "Disconnected"
+        val outcome = when (record.scanStatus) {
+            ScanStatus.COMPLETE -> "Complete"
+            ScanStatus.PARTIAL -> "Partial results"
+            ScanStatus.CANCELLED -> "Cancelled"
+            ScanStatus.FAILED -> if (record.readNothing) "Failed (nothing read)" else "Stopped by an error"
+            ScanStatus.DISCONNECTED -> "Disconnected"
             null -> "Unknown"
         }
         val usable = record.supportedPids is SupportedPids.Known || record.dtcKindsRead.isNotEmpty() ||
@@ -71,6 +72,9 @@ object SessionSummary {
                     val captured = if (reading.result == ReadingResult.Unsupported || reading.result == ReadingResult.UnknownCapability) ""
                         else "; captured ${formatTime(reading.atMillis)}"
                     appendLine("$label (PID ${code}): $result$captured")
+                }
+                record.missingResponders(code).forEach { ecu ->
+                    appendLine("$label (PID $code): No value (${responder(ecu)})")
                 }
             }
             appendLine()

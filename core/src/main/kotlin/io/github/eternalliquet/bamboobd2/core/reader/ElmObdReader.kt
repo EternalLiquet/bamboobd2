@@ -114,22 +114,39 @@ class ElmObdReader(
      */
     internal fun checkDiscoveryCompleted() { discoveryStop?.let { throw it } }
 
-    /**
-     * Echo off, linefeeds off, headers on, automatic protocol; each must answer OK.
-     * `ATSP0` replaces any fixed protocol an earlier app stored, which otherwise makes
-     * a car on another protocol fail with "BUS INIT: ...ERROR" (ELM327DSJ p26).
-     */
-    override suspend fun open() {
+    /** Scans and recordings lease an already identified socket. Keep their replay format unchanged. */
+    override suspend fun open() = setup(restoreDefaults = false)
+
+    /** Only the exclusive connection owner runs this before lending a live socket to other readers. */
+    internal suspend fun openForIdentification() = setup(restoreDefaults = transport.kind == TransportKind.LIVE)
+
+    private suspend fun setup(restoreDefaults: Boolean) {
         discoveryStart = TimeSource.Monotonic.markNow()
         discoveryStartedMillis = discoveryClockMillis?.invoke()
-        try {
-        for (command in listOf(AdapterCommand.ECHO_OFF, AdapterCommand.LINEFEEDS_OFF, AdapterCommand.HEADERS_ON, AdapterCommand.AUTO_PROTOCOL)) {
-            val lines = adapterLines(discoveryExchange(RequestPolicy.adapter(command), profile.adapterCommandMillis), command)
-            if (lines != listOf("OK")) {
-                throw ReaderStoppedException(StopReason.ADAPTER_REJECTED, "${command.text} answered '${lines.joinToString(" ")}'")
+        // A fresh Bluetooth connection can still have the last client's routing and raw framing.
+        // Close that protocol and restore defaults before choosing automatic protocol selection:
+        // ATD itself can reload a saved fixed protocol. No CAN-specific setting belongs here.
+        val commands = buildList {
+            if (restoreDefaults) {
+                add(AdapterCommand.PROTOCOL_CLOSE)
+                add(AdapterCommand.RESTORE_DEFAULTS)
             }
+            add(AdapterCommand.ECHO_OFF)
+            add(AdapterCommand.LINEFEEDS_OFF)
+            add(AdapterCommand.HEADERS_ON)
+            add(AdapterCommand.AUTO_PROTOCOL)
         }
-        } catch (e: DiscoveryDeadlineException) { throw ReaderStoppedException(StopReason.NO_RESPONSE, "discovery deadline during adapter setup") }
+        try {
+            for (command in commands) {
+                val reply = discoveryExchange(RequestPolicy.adapter(command), profile.adapterCommandMillis)
+                val lines = adapterLines(reply, command)
+                if (lines != listOf("OK")) {
+                    throw ReaderStoppedException(StopReason.ADAPTER_REJECTED, "${command.text} answered '${lines.joinToString(" ")}'")
+                }
+            }
+        } catch (e: DiscoveryDeadlineException) {
+            throw ReaderStoppedException(StopReason.NO_RESPONSE, "discovery deadline during adapter setup")
+        }
     }
 
     /**

@@ -53,9 +53,9 @@ class IdentificationLiveTest {
                     command == "AT@1" -> "OBDII to RS232 Interpreter\r>"
                     command == "ATRV" -> "12.6V\r>"
                     command.startsWith("AT") -> "OK\r>"
-                    command == "30020A0000000000" -> "$responder 21 54 31 32 33 34 35 36\r$responder 22 37 00 00 00 00 00 00\r>"
-                    command == "0322F18700000000" && multiFrame -> "$responder 10 0E 62 F1 87 54 45 53\r>"
-                    command == "0322F18700000000" -> "$responder 04 62 F1 87 41 00 00 00\r>"
+                    command == "0322F18700000000" && multiFrame ->
+                        "$responder 10 0E 62 F1 87 54 45 53\r$responder 21 54 31 32 33 34 35 36\r$responder 22 37 00 00 00 00 00 00\r>"
+                    command == "0322F18700000000" -> "NO DATA\r>"
                     else -> error("Unexpected command: $command")
                 }
                 pipe.write(reply.toByteArray()); pipe.flush()
@@ -112,14 +112,17 @@ class IdentificationLiveTest {
         assertFalse(vm.experimentReport().contains(device.address))
         assertTrue(vm.experimentReport().contains("RAW_CAPTURE"))
     }
-    @Test fun realWiringCollectsBothIdentitiesWithAtMostFourCanWrites() {
+    @Test fun realWiringCollectsBothRepliesWithTwoHostReadsAndNoManualContinuation() {
         val p = Platform(Socket(prompt = false, multiFrame = true)); val model = vm(p)
         allow(model, p)
         assertTrue(model.startExperiment(reviewed = true))
         until { !model.experiment.value.busy }
         assertEquals(ExperimentOutcome.OBSERVED, model.experiment.value.result!!.outcome)
-        assertEquals(listOf("0322F18700000000", "30020A0000000000", "0322F18700000000", "30020A0000000000"),
+        assertEquals(listOf("0322F18700000000", "0322F18700000000"),
             p.socket.writes().filter { !it.startsWith("AT") })
+        assertEquals(listOf("ATFCSH729", "ATFCSH714"), p.socket.writes().filter { it.startsWith("ATFCSH") })
+        assertEquals(2, p.socket.writes().count { it == "ATCFC1" })
+        assertTrue(model.experimentReport().contains("adapter-managed"))
         assertTrue(model.experimentReport().contains("TEST1234567"))
         assertTrue(model.experimentReuseRequired.value)
         assertTrue(p.socket.closed.await(1, TimeUnit.SECONDS))

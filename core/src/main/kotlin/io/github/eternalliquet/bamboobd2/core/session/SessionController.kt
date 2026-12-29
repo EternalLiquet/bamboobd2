@@ -120,7 +120,11 @@ class SessionController(
                     record = withNotes(record.copy(readings = record.readings + results.map { Reading(pid, it, at) }))
                     emitRunning(record, Step.READINGS)
                 }
-                finish(record, SessionOutcome.COMPLETE)
+                if (record.readNothing) {
+                    finish(record, SessionOutcome.FAILED, "No usable vehicle replies. Check the connection and try again.")
+                } else {
+                    finish(record, SessionOutcome.COMPLETE)
+                }
             } catch (e: CancellationException) {
                 finish(withNotes(record), SessionOutcome.CANCELLED)
                 throw e
@@ -152,13 +156,9 @@ class SessionController(
 
     private fun finish(record: SessionRecord, outcome: SessionOutcome, detail: String = "") {
         val now = clock.nowMillis()
-        val finished = record.copy(
-            endedAt = now,
-            complete = outcome == SessionOutcome.COMPLETE,
-            outcome = outcome,
-            events = record.events + SessionEvent(now, outcome.name.lowercase(), detail),
-        )
-        _state.value = SessionState.Finished(finished)
+        val finished = record.copy(endedAt = now, complete = outcome == SessionOutcome.COMPLETE, outcome = outcome)
+        val event = SessionEvent(now, checkNotNull(finished.scanStatus).name.lowercase(), detail)
+        _state.value = SessionState.Finished(finished.copy(events = record.events + event))
     }
 
     companion object {

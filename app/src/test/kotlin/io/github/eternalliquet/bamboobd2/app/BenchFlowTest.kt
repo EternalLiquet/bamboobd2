@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import io.github.eternalliquet.bamboobd2.app.ui.PROVENANCE_BANNER_TAG
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,13 +92,33 @@ class BenchFlowTest {
         rule.onNodeWithText("ATI: no reply").performScrollTo().assertIsDisplayed()
     }
 
+    private fun diagnosticSessions(): List<JSONObject> {
+        val json = vm.diagnostics.export().json ?: return emptyList()
+        val sessions = JSONObject(json).getJSONArray("sessions")
+        return List(sessions.length()) { sessions.getJSONObject(it) }
+    }
+
     @Test
     fun cancellingARunningCheckKeepsAPartialResult() {
         pairShadowAdapter()
         openBench()
         waitForText("Paired devices.")
+        val previous = diagnosticSessions().map { it.getString("id") }.toSet()
         rule.onNodeWithText("VEEPEAK").performScrollTo().performClick()
         waitForText("Running the bench check on VEEPEAK")
+        // Running includes the startup quiet window. Cancel only after this socket has flushed ATI.
+        rule.waitUntil(5_000) {
+            ShadowLooper.idleMainLooper(10, TimeUnit.MILLISECONDS)
+            diagnosticSessions().any { session ->
+                val events = session.getJSONArray("events")
+                session.getString("id") !in previous && (0 until events.length()).any { index ->
+                    val event = events.getJSONObject(index)
+                    event.optString("kind") == "write_completed" && event.optString("request") == "ATI"
+                }
+            }
+        }
+        // Resume the main-thread continuation that marks the command as sent.
+        ShadowLooper.idleMainLooper(1, TimeUnit.MILLISECONDS)
         rule.onNodeWithText("Cancel").performScrollTo().performClick()
         waitForText("Result for VEEPEAK: cancelled")
         // ATI was sent and the shadow adapter never answered: interrupted, not "not run".

@@ -36,9 +36,8 @@ import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 class LiveRecordingFlowTest {
-    private fun newSocket(gated: Boolean = false, hold: Set<String> = emptySet()) = ScriptedElmSocket(mapOf(
-        "ATE0" to "ATE0\rOK\r\r>", "ATL0" to "OK\r\r>", "ATH1" to "OK\r\r>", "ATSP0" to "OK\r\r>",
-        "0100" to "7E8 06 41 00 18 1C 00 00\r\r>", "ATDPN" to "A6\r\r>", "0900" to "NO DATA\r\r>",
+    private fun newSocket(gated: Boolean = false, hold: Set<String> = emptySet()) = ScriptedElmSocket(TestCars.setup + mapOf(
+        "0100" to "7E8 06 41 00 18 1C 00 00\r\r>", "0900" to "NO DATA\r\r>",
         "03" to "7E8 02 43 00\r\r>", "07" to "7E8 02 47 00\r\r>",
         "0104" to "7E8 03 41 04 80\r\r>", "0105" to "7E8 03 41 05 7B\r\r>",
         "010C" to "7E8 04 41 0C 1A F8\r\r>", "010D" to "7E8 03 41 0D 00\r\r>",
