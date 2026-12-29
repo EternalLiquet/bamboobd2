@@ -64,6 +64,18 @@ class ManufacturerRegistryTest {
     }
 
     @Test
+    fun exact92aOilEvidenceIsVisibleButDoesNotUnlockAReadOrReset() {
+        val confirmed = registry.resolve(evidence(CAYENNE), Porsche.CAYENNE_92A.id)
+        val oil = confirmed.capabilities.single { it.definition.id == "porsche.cayenne92a.oil-service-read" }
+        assertEquals(CapabilityStatus.UNAVAILABLE, oil.status)
+        assertTrue(oil.reason.contains("e-Scan 2026.05"))
+        assertTrue(oil.reason.contains("Exact cluster identity"))
+        assertTrue(oil.reason.contains("Veepeak compatibility"))
+        assertTrue(confirmed.capabilities.single { it.definition.id == "porsche.service-reset" }
+            .reason.contains("never resets"))
+    }
+
+    @Test
     fun capabilitiesNeedConfirmationAndModulesCannotBeWaived() {
         val unconfirmed = registry.resolve(evidence(CAYENNE))
         assertEquals(CapabilityStatus.NEEDS_CONFIRMATION, unconfirmed.status(EXPERIMENT))
