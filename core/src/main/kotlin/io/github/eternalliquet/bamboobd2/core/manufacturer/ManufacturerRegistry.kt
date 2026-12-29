@@ -59,13 +59,15 @@ class ManufacturerRegistry(val entries: List<ManufacturerEntry>) {
 object CapabilityEvaluator {
     fun evaluate(definition: CapabilityDefinition, context: VehicleContext): CapabilityState {
         val impl = definition.implementation
-        if (impl is Implementation.None) return CapabilityState(definition, CapabilityStatus.UNAVAILABLE, impl.reason)
         for (requirement in definition.requirements) {
             when (requirement) {
                 is Requirement.Make -> if (context.make.entryOrNull?.make != requirement.make)
                     return CapabilityState(definition, CapabilityStatus.UNAVAILABLE, "Needs a ${requirement.make}.")
-                is Requirement.Module -> return CapabilityState(definition, CapabilityStatus.UNAVAILABLE,
-                    "Needs ${requirement.description}, which this app cannot identify yet.")
+                is Requirement.Module -> {
+                    val reason = if (impl is Implementation.None) "${impl.reason} " else ""
+                    return CapabilityState(definition, CapabilityStatus.UNAVAILABLE,
+                        "${reason}Needs ${requirement.description}, which this app cannot identify yet.")
+                }
                 is Requirement.Profile -> {
                     val profile = context.profile
                     if (profile == null) return CapabilityState(definition, CapabilityStatus.NEEDS_CONFIRMATION, "Confirm the model to check this.")
@@ -74,6 +76,7 @@ object CapabilityEvaluator {
                 }
             }
         }
+        if (impl is Implementation.None) return CapabilityState(definition, CapabilityStatus.UNAVAILABLE, impl.reason)
         return when (impl) {
             is Implementation.ResearchExperiment -> CapabilityState(definition, CapabilityStatus.RESEARCH_ONLY, impl.summary)
             is Implementation.None -> error("handled above")
