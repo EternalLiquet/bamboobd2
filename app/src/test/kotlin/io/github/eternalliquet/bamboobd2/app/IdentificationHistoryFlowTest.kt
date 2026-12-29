@@ -3,6 +3,7 @@ package io.github.eternalliquet.bamboobd2.app
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import io.github.eternalliquet.bamboobd2.core.experiment.IdentificationExperiment
@@ -46,6 +48,12 @@ class IdentificationHistoryFlowTest {
 
     private fun back() = rule.onNodeWithContentDescription("Back").performClick()
 
+    private fun openEntry(file: File) {
+        val label = "Saved " + DateFormat.getDateTimeInstance().format(Date(file.lastModified()))
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(label))
+        rule.onNodeWithText(label).performClick()
+    }
+
     @Test fun reviewHistoryOfflineWithoutChangingEvidenceOrScannerState() {
         val folder = vm.getApplication<Application>().filesDir.resolve("identification")
         folder.deleteRecursively()
@@ -67,14 +75,13 @@ class IdentificationHistoryFlowTest {
         val recent = save(report, 1_700_086_400_000)
         val guard = vm.experimentReuseRequired.value
         rule.onNodeWithText("Identification history").performScrollTo().performClick()
-        fun label(file: File) = "Saved " + DateFormat.getDateTimeInstance().format(Date(file.lastModified()))
-        waitFor(label(recent))
+        waitFor("2 saved attempts · newest first")
         rule.onAllNodes(hasText("DEMO", substring = true)).assertCountEquals(0)
-        rule.onNodeWithText(label(older)).performScrollTo().performClick()
+        openEntry(older)
         waitFor("This report is unreadable or uses an unsupported format.")
         rule.onNodeWithText("damaged private text").assertDoesNotExist()
         back()
-        rule.onNodeWithText(label(recent)).performScrollTo().performClick()
+        openEntry(recent)
         waitFor("Synthetic rehearsal · v6")
         rule.onNodeWithText("DEMO1234567").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("DEMO1234568").performScrollTo().assertIsDisplayed()
@@ -82,7 +89,7 @@ class IdentificationHistoryFlowTest {
         rule.onNodeWithText("Route A · Match").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Route B · Different").performScrollTo().assertIsDisplayed()
         back()
-        rule.onNodeWithText(label(recent)).performScrollTo().performClick()
+        openEntry(recent)
         waitFor("Synthetic rehearsal · v6")
         rule.onNodeWithText("Route A · Match").assertDoesNotExist()
         assertEquals(guard, vm.experimentReuseRequired.value)

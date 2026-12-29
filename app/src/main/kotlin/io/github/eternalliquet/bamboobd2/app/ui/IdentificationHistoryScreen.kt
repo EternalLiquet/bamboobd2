@@ -105,13 +105,21 @@ internal fun IdentificationHistoryScreen(archive: IdentificationArchive, onBack:
                     Text("Review saved Cayenne attempts offline. Opening a report sends nothing and does not identify the current car.",
                         Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
-                if (index.limited) item { Text("Showing a limited history of up to 50 attempts.", Modifier.padding(16.dp)) }
-                else if (index.entries.isEmpty()) item { Text("No identification attempts saved yet.", Modifier.padding(16.dp)) }
+                item {
+                    val count = index.entries.size
+                    val description = when {
+                        index.limited -> "Limited history · $count shown · newest first"
+                        count == 0 -> "No identification attempts saved yet."
+                        count == 1 -> "1 saved attempt"
+                        else -> "$count saved attempts · newest first"
+                    }
+                    Text(description, Modifier.padding(16.dp), style = MaterialTheme.typography.titleSmall)
+                }
                 itemsIndexed(index.entries) { position, entry ->
                     HorizontalDivider()
                     ListItem(
                         headlineContent = { Text(savedLabel(entry.savedAt)) },
-                        supportingContent = { Text("Attempt ${position + 1} of ${index.entries.size} · newest first") },
+                        leadingContent = { Text((position + 1).toString(), style = MaterialTheme.typography.labelLarge) },
                         trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
                         modifier = Modifier.clickable(role = Role.Button) {
                             loading = true
@@ -156,7 +164,10 @@ private fun ReferenceComparison(routes: List<RouteEvidence>) {
             input = if (invalid) "" else value
         },
         label = { Text("Reference part number") },
-        supportingText = { Text("5–11 letters or digits. Spaces, periods and hyphens are ignored.") },
+        supportingText = {
+            Text(if (invalid) "Use only letters, digits and printed separators."
+                else "5–11 letters or digits. Spaces, periods and hyphens are ignored.")
+        },
         isError = invalid, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
         modifier = Modifier.fillMaxWidth(),
