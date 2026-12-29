@@ -18,11 +18,13 @@ data class RouteEvidence(
     val responder: String,
     val setup: String,
     val result: String,
-    val byteCount: Int? = null,
+    val payload: List<Int>? = null,
     /** Host attempt to last received chunk, not ECU latency. */
     val elapsedMillis: Long? = null,
     val partNumber: String? = null,
 ) {
+    val byteCount: Int? get() = payload?.size
+
     // Never put identifier text in a summary row or an interpolated debug message.
     override fun toString() = "RouteEvidence($route, $responder, $setup, $result)"
 
@@ -85,8 +87,8 @@ object IdentificationHistory {
             ExperimentOutcome.OBSERVED -> "Attempt finished"
         }
         val steps = script.steps
-        if (steps.size > 64 || steps.sumOf { it.chunks.size } > 65_536 ||
-            steps.sumOf { it.request.length + 1 + it.chunks.sumOf { chunk -> chunk.text.length } } > 65_536) return null
+        if (steps.size > 64 || run.preflightChunks.size + steps.sumOf { it.chunks.size } > 65_536 ||
+            run.preflightChunks.sumOf { it.text.length } + steps.sumOf { it.request.length + 1 + it.chunks.sumOf { chunk -> chunk.text.length } } > 65_536) return null
         if (version == 5) {
             val note = IdentificationExperiment.previousReportNote(report)
             return IdentificationReview(5, synthetic, outcome, emptyList(), note
@@ -97,6 +99,12 @@ object IdentificationHistory {
         val times = run.requestAtMillis
         if (times.size != steps.size || times.any { it !in 0L..60_000L } || times.zipWithNext().any { it.first > it.second }) return null
 
+        val lines = IdentificationExperiment.LineBudget()
+        try {
+            run.preflightChunks.forEach { chunk -> chunk.text.forEach { lines.isBoundary(it) } }
+        } catch (_: IdentificationExperiment.ExperimentStop) {
+            return null
+        }
         val evidence = mutableListOf<RouteEvidence>()
         var index = 0
         var stopped = false
@@ -106,7 +114,7 @@ object IdentificationHistory {
                 while (plan[index] != IdentificationExperiment.RAW_REQUEST) {
                     val command = plan[index]
                     val step = steps.getOrNull(index) ?: break
-                    val ack = inspect(step, null) ?: return null
+                    val ack = inspect(step, null, lines) ?: return null
                     index++
                     if (!ack.settled) {
                         setup = "Setup stopped at $command. Required reply missing or rejected."
@@ -124,16 +132,17 @@ object IdentificationHistory {
                 continue
             }
             val read = steps[index++]
-            val reply = inspect(read, responder) ?: return null
+            val reply = inspect(read, responder, lines) ?: return null
             stopped = !reply.settled
-            val part = reply.payload?.drop(3)?.takeIf { bytes -> bytes.all { it in 32..126 } }
+            val complete = reply.payload.takeIf { reply.settled && it.size == 14 }
+            val part = complete?.drop(3)?.takeIf { bytes -> bytes.all { it in 32..126 } }
                 ?.map { it.toChar() }?.joinToString("")?.trim()?.takeIf { it.isNotEmpty() }
             val message = when {
                 part != null -> "Complete part-number reply. Module unconfirmed."
-                reply.payload != null -> "Complete transfer. No readable part-number text."
+                complete != null -> "Complete transfer. No readable part-number text."
                 else -> reply.message
             }
-            evidence += RouteEvidence(name, responder, setup, message, reply.count, read.chunks.lastOrNull()?.atMillis, part)
+            evidence += RouteEvidence(name, responder, setup, message, reply.payload, read.chunks.lastOrNull()?.atMillis, part)
         }
         if (index != steps.size) return null // Commands after a terminal failure are outside this plan.
         return IdentificationReview(6, synthetic, outcome, evidence,
@@ -143,16 +152,15 @@ object IdentificationHistory {
     private class Observation(
         val settled: Boolean,
         val message: String,
-        val count: Int,
-        val payload: List<Int>? = null,
+        val payload: List<Int>,
     )
 
-    private fun inspect(step: ReplayStep, responder: String?): Observation? {
+    private fun inspect(step: ReplayStep, responder: String?, lines: IdentificationExperiment.LineBudget): Observation? {
         val reply = IdentificationExperiment.Reply(step.request, responder)
         val line = StringBuilder()
         var prompt = false
         var lastMillis = 0L
-        fun invalid(message: String) = Observation(false, message, reply.assembly.size)
+        fun invalid(message: String) = Observation(false, message, reply.assembly.toList())
         fun acceptLine() {
             reply.acceptLine(line.toString().trim())
             line.clear()
@@ -164,18 +172,22 @@ object IdentificationHistory {
                 for (c in chunk.text) {
                     when {
                         prompt -> if (c !in " \r\n") return invalid("Unexpected data after the prompt.")
+                        lines.isBoundary(c) -> acceptLine()
                         c == '>' -> { acceptLine(); prompt = true }
-                        c == '\r' || c == '\n' -> acceptLine()
                         c.code in 32..126 -> line.append(c)
                         else -> return invalid("Invalid scanner reply.")
                     }
                 }
             }
-            if (!prompt) return invalid("No final scanner prompt recorded.")
+            if (!prompt) {
+                // A negative or NO DATA line remains evidence even when the prompt never arrived.
+                val observed = reply.status?.summary?.takeIf { reply.assembly.isEmpty() }
+                return invalid(listOfNotNull(observed, "No final scanner prompt recorded.").joinToString(" "))
+            }
             val final = reply.finish()
-            return Observation(true, final.summary, reply.assembly.size, reply.assembly.takeIf { it.size == 14 })
+            return Observation(true, final.summary, reply.assembly.toList())
         } catch (e: IdentificationExperiment.ExperimentStop) {
-            return invalid(e.summary)
+            return Observation(false, e.summary, e.receivedPayload ?: reply.assembly.toList())
         }
     }
 }

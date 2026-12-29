@@ -85,6 +85,12 @@ class IdentificationHistoryFlowTest {
         waitFor("Synthetic rehearsal · v6")
         rule.onNodeWithText("DEMO1234567").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("DEMO1234568").performScrollTo().assertIsDisplayed()
+        val payload = "62 F1 87 44 45 4D 4F 31 32 33 34 35 36 37"
+        rule.onNodeWithText(payload).assertDoesNotExist()
+        rule.onNodeWithText("Show route A bytes").performScrollTo().performClick()
+        rule.onNodeWithText(payload).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Hide route A bytes").performScrollTo().performClick()
+        rule.onNodeWithText(payload).assertDoesNotExist()
         rule.onNode(hasSetTextAction()).performScrollTo().performTextInput("demo 123-4567")
         rule.onNodeWithText("Route A · Match").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Route B · Different").performScrollTo().assertIsDisplayed()

@@ -109,8 +109,7 @@ object IdentificationExperiment {
         val recorder = CaptureRecorder(timeSource)
         val observations = mutableListOf<String>()
         var retainedBytes = 0
-        var receivedLines = 0
-        var previousCr = false
+        val lines = LineBudget()
         var attemptedFrames = 0
         var currentEvidence: String? = null
         val routeSummaries = mutableListOf<String>()
@@ -150,12 +149,9 @@ object IdentificationExperiment {
                     var prompt = false
                     for (byte in chunk) {
                         val c = (byte.toInt() and 255).toChar()
-                        if (c == '\r' || c == '\n') {
-                            if (!(c == '\n' && previousCr) && ++receivedLines > 256) throw ExperimentStop("256 received-line cap exceeded before idle prompt")
-                            previousCr = c == '\r'
+                        if (lines.isBoundary(c)) {
                             textInLine = false
                         } else {
-                            previousCr = false
                             if (c == '>') {
                                 if (prompt || textInLine) throw ExperimentStop("Unsettled initial stream; no bytes sent.")
                                 prompt = true
@@ -209,12 +205,9 @@ object IdentificationExperiment {
                         if (c != ' ' && c != '\r' && c != '\n') throw ExperimentStop("Extra bytes after terminal prompt")
                         continue
                     }
-                    if (c == '\r' || c == '\n') {
-                        if (!(c == '\n' && previousCr) && ++receivedLines > 256) throw ExperimentStop("256 received-line cap exceeded")
-                        previousCr = c == '\r'
+                    if (lines.isBoundary(c)) {
                         consumeLine()
                     } else {
-                        previousCr = false
                         if (c == '>') { consumeLine(); prompt = true }
                         else {
                             if (c.code !in 32..126) throw ExperimentStop("Non-ASCII or control byte in adapter response")
@@ -262,6 +255,19 @@ object IdentificationExperiment {
         }
         return publish(ExperimentOutcome.OBSERVED, if (live) "Attempt ended at settled prompts; replies do not establish module identity or maintenance definitions. No cleanup writes."
             else "Synthetic attempt ended at settled prompts; no vehicle validation. No cleanup writes.")
+    }
+
+    /** One cumulative limit across preflight and all replies, even if CRLF straddles chunks. */
+    internal class LineBudget {
+        private var count = 0
+        private var previousCr = false
+        fun isBoundary(c: Char): Boolean {
+            val boundary = c == '\r' || c == '\n'
+            if (boundary && !(c == '\n' && previousCr) && ++count > 256)
+                throw ExperimentStop("256 received-line cap exceeded", "The reply exceeded the line limit.")
+            previousCr = c == '\r'
+            return boundary
+        }
     }
 
     /** The live reader and private archive validate each reply with the same state machine. */
@@ -364,7 +370,7 @@ object IdentificationExperiment {
         if (payload.take(3) == listOf(0x62, 0xf1, 0x87)) {
             if (announced == null) throw ExperimentStop(
                 "Unexpected single-frame F187 reply. Received ${payload.size}/14 payload bytes. No retry.",
-                "The scanner returned a shorter reply than expected (${payload.size}/14 bytes).")
+                "The scanner returned a shorter reply than expected (${payload.size}/14 bytes).", payload)
             return FrameResult("Incomplete F187 transfer: 6/14 payload bytes retained.", firstPayload = payload)
         }
         if (announced == null && payload.size == 3 && payload.take(2) == listOf(0x7f, 0x22)) {
@@ -390,7 +396,11 @@ object IdentificationExperiment {
     suspend fun rehearse(onUpdate: (ExperimentResult) -> Unit = {}): ExperimentResult =
         run(IdentificationRehearsalTransport(), onUpdate = onUpdate)
 
-    internal class ExperimentStop(message: String, val summary: String = "The scanner returned an unexpected reply.") : Exception(message)
+    internal class ExperimentStop(
+        message: String,
+        val summary: String = "The scanner returned an unexpected reply.",
+        val receivedPayload: List<Int>? = null,
+    ) : Exception(message)
 }
 
 /** Constructed responses, no device access. Route state is needed because both payloads are identical. */

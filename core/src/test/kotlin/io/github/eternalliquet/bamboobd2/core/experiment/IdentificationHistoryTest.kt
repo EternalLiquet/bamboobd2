@@ -45,6 +45,7 @@ class IdentificationHistoryTest {
             val report = requireNotNull(IdentificationHistory.analyze(run.withRead(reply).report()))
             val a = report.routes.first()
             assertEquals(count, a.byteCount)
+            assertEquals(listOf(0x62, 0xf1, 0x87, 0x54, 0x45, 0x53), a.payload?.take(6))
             assertEquals(520L, a.elapsedMillis)
             assertNull(a.partNumber)
             assertNull(a.matchesReference("TEST1234567"))
@@ -59,6 +60,11 @@ class IdentificationHistoryTest {
         val replies = listOf("NO DATA\r>", "793 03 7F 22 31\r>", "793 03 7F 22 78\r>", "793 03 7F 00 31\r>")
         val results = replies.map { requireNotNull(IdentificationHistory.analyze(run.withRead(it).report())).routes.first().result }
         assertEquals(4, results.distinct().size)
+        val interrupted = listOf("NO DATA\r", "793 03 7F 22 31\r", "     ").map {
+            requireNotNull(IdentificationHistory.analyze(run.withRead(it).report())).routes.first()
+        }
+        assertEquals(3, interrupted.map { it.result }.distinct().size)
+        assertTrue(interrupted.all { it.result.contains("No final scanner prompt") && it.partNumber == null })
         for (bad in listOf(first.replace("793","77E") + second + last + ">", first + second + last + ">>",
             first + second + last + last + ">", "793 04 62 F1 87 41\r>", first + second + last + "\u0001>")) {
             assertNull(requireNotNull(IdentificationHistory.analyze(run.withRead(bad).report())).routes.first().partNumber)
@@ -76,6 +82,32 @@ class IdentificationHistoryTest {
         assertFalse(review.toString().contains("SECRET"))
         assertTrue(review.routes.all { it.byteCount == null && it.partNumber == null })
         assertNull(IdentificationHistory.analyze(stopped.report().replace("ATFCSM1", "UNRECOGNIZED")))
+    }
+
+    @Test fun archiveStopsAtTheSameLineAndByteLimitsAsTheReader() = runTest {
+        val run = IdentificationExperiment.rehearse()
+        val over = run.withRead("\r".repeat(257) + first + second + last + ">")
+        val a = requireNotNull(IdentificationHistory.analyze(over.report())).routes.first()
+        assertNull(a.partNumber)
+        assertTrue(a.result.contains("limit"))
+        val valid = run.withRead(first + second + last + ">")
+        val tooMany = valid.copy(preflightChunks = listOf(ReplayChunk(1, "\r\n".repeat(240))))
+        assertNull(IdentificationHistory.analyze(tooMany.report())?.routes?.first()?.partNumber)
+        val crlf = valid.copy(preflightChunks = listOf(ReplayChunk(1, "\r\n".repeat(140))))
+        assertEquals("TEST1234567", IdentificationHistory.analyze(crlf.report())?.routes?.first()?.partNumber)
+        val tooLarge = valid.copy(preflightChunks = listOf(ReplayChunk(1, " ".repeat(65_536))))
+        assertNull(IdentificationHistory.analyze(tooLarge.report()))
+    }
+
+    @Test fun shortPositiveKeepsItsExactCountWithoutShowingAPartNumber() = runTest {
+        val report = IdentificationExperiment.rehearse().withRead("793 04 62 F1 87 41\r>").report()
+        val review = requireNotNull(IdentificationHistory.analyze(report))
+        val a = review.routes.first()
+        assertEquals(4, a.byteCount)
+        assertEquals(listOf(0x62, 0xf1, 0x87, 0x41), a.payload)
+        assertTrue(a.result.contains("4/14"))
+        assertNull(a.partNumber)
+        assertNull(review.routes.last().byteCount)
     }
 
     @Test fun badInputsAndMixedProvenanceNeverBecomeRealObservations() = runTest {

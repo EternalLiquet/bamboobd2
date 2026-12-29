@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -145,6 +146,17 @@ private fun RoutePanel(route: RouteEvidence) {
             route.partNumber?.let {
                 Text("Reported part number", style = MaterialTheme.typography.labelMedium)
                 Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium)
+            }
+            route.payload?.takeIf { it.isNotEmpty() }?.let { payload ->
+                var reveal by remember(route) { mutableStateOf(false) }
+                TextButton(onClick = { reveal = !reveal }) {
+                    Text(if (reveal) "Hide route ${route.route} bytes" else "Show route ${route.route} bytes")
+                }
+                if (reveal) {
+                    Text("Private reply payload in hex", style = MaterialTheme.typography.labelMedium)
+                    Text(payload.joinToString(" ") { it.toString(16).uppercase().padStart(2, '0') },
+                        fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }

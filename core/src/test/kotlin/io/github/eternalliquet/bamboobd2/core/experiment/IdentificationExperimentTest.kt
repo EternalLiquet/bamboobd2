@@ -99,6 +99,11 @@ class IdentificationExperimentTest {
             requestAtMillis = listOf(0, 587))
         val report = """{"plan":"$old","experiment":""" + r.privateReport() + "}"
         val correction = requireNotNull(IdentificationExperiment.previousReportNote(report))
+        val review = requireNotNull(IdentificationHistory.analyze(report))
+        assertEquals(5, review.planVersion)
+        assertTrue(review.synthetic)
+        assertEquals(correction, review.note)
+        assertTrue(review.routes.isEmpty())
         assertTrue(correction.contains("6/14"))
         assertTrue(correction.contains("NO DATA"))
         assertTrue(correction.contains("attempted"))
