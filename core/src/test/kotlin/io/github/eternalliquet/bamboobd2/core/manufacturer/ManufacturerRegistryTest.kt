@@ -79,6 +79,8 @@ class ManufacturerRegistryTest {
         assertTrue(oil.reason.contains("Oil change"))
         assertTrue(oil.reason.contains("Cayenne 92A diagnostic tree"))
         assertTrue(oil.reason.contains("Instrument cluster"))
+        assertTrue(oil.reason.contains("distance indicator threshold"))
+        assertTrue(oil.reason.contains("last-service due date"))
         assertTrue(confirmed.capabilities.single { it.definition.id == "porsche.service-reset" }
             .reason.contains("never resets"))
     }

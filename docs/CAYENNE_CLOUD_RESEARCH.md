@@ -128,3 +128,10 @@ Two new Porsche-origin sources tighten the target scope without inventing a wire
 - Porsche Cars North America's public [Technical Information 78/15](https://oemdtc.com/tsb/10058887/) explicitly selects **Diagnostics > Cayenne > 92A**, then **Instrument cluster**, in a Porsche diagnostic workflow. This independently corroborates the candidate cluster route for the 92A generation. The bulletin is a recoding campaign, not a service-interval definition; it publishes no address, transport, session, identifier, payload or adapter behavior.
 
 Together with the e-Scan exact-generation coverage and the owner/forum UI reports, this raises confidence in the display/module scope only. It does not unlock BambooBD2's read or reset capability: the target cluster software variant, protocol/route details, oil-only field layout and independent before/after evidence remain missing. The next useful artifact is still a sanitized same-variant report/export that includes non-VIN cluster identity plus oil-only values, while leaving intermediate and main values visible for comparison.
+
+
+## New oil-page threshold lead checked 2026-12-29
+
+A public [Launch/X431 tool-vendor blog](https://www.cnautotool.com/blog/porsche-cayenne-958-coding-with-launch-x431-v/) describes the **Instrument Cluster** oil page as having a \"distance indicator threshold\" and a last-service due month/day/year, and says the Intermediate and Major pages are separate. This is useful same-generation, oil-specific UI evidence: it supports a candidate model with an oil-specific threshold plus due-date display rather than an undifferentiated service lamp.
+
+The page is an unverified vendor-published UI lead, not an independent owner report or Porsche protocol document or a report from the owner's 2014 S V8. It exposes no module software identity, address, request/response bytes, field encoding, session requirements, Veepeak behavior or oil-only before/after trace. The UI wording is therefore recorded as a research lead only; it does not unlock a reader or reset.
