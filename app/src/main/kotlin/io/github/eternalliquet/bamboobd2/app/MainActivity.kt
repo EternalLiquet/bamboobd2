@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.eternalliquet.bamboobd2.app.ui.IdentificationExperimentScreen
+import io.github.eternalliquet.bamboobd2.app.ui.IdentificationHistoryScreen
 import io.github.eternalliquet.bamboobd2.app.ui.BenchScreen
 import io.github.eternalliquet.bamboobd2.app.ui.HomeScreen
 import io.github.eternalliquet.bamboobd2.app.ui.DiagnosticExportButton
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
                             onOpenSaved = { nav.navigate("saved") },
                             onOpenBench = { nav.navigate("bench") },
                             onOpenExperiment = { nav.navigate("experiment") },
+                            onOpenHistory = { nav.navigate("identification-history") },
                             onOpenLive = { nav.navigate("live") },
                         )
                     }
@@ -111,6 +113,9 @@ class MainActivity : ComponentActivity() {
                     }
                     composable("experiment") {
                         IdentificationExperimentScreen(vm = vm, onBack = { nav.popBackStack() })
+                    }
+                    composable("identification-history") {
+                        IdentificationHistoryScreen(vm.identificationArchive, onBack = { nav.popBackStack() })
                     }
                     composable("bench") {
                         BenchScreen(vm = vm, onBack = { nav.popBackStack() })

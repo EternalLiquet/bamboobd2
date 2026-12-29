@@ -177,7 +177,6 @@ object IdentificationExperiment {
             val vehicle = responder != null
             currentEvidence = null
             if (vehicle && (++attemptedFrames > 2 || command != RAW_REQUEST)) throw ExperimentStop("Unexpected vehicle request")
-            val assembly = mutableListOf<Int>()
             val writeBytes = command.length + 1
             if (writeBytes > 65536 - retainedBytes) throw ExperimentStop("64 KiB transcript cap exceeded before write")
             retainedBytes += writeBytes
@@ -187,51 +186,17 @@ object IdentificationExperiment {
             val start = timeSource.markNow()
             // The write is inside the same two-second deadline as the initial response.
             withTimeout(2000L) { transport.write(Request(command, if (vehicle) Request.Kind.VEHICLE else Request.Kind.ADAPTER)) }
-            var deadline = 2000L
+            val reply = Reply(command, responder)
             val line = StringBuilder()
-            val adapterLines = mutableListOf<String>()
-            var status: FrameResult? = null
-            var terminalData = false
-            var sawEcho = false
-            var nextSequence = 1
             fun consumeLine() {
-                val text = line.toString().trim()
+                reply.acceptLine(line.toString().trim())
                 line.clear()
-                if (text.isEmpty()) return
-                val compact = text.replace(" ", "").uppercase()
-                if (compact == command && !sawEcho && status == null && adapterLines.isEmpty()) { sawEcho = true; return }
-                if (responder == null) { adapterLines += text; return }
-                if (terminalData) throw ExperimentStop("Unexpected additional response at $command")
-                if (text == "NO DATA") {
-                    if (assembly.isNotEmpty()) throw ExperimentStop(
-                        "NO DATA during adapter-managed continuation. No further bytes received.",
-                        "The scanner returned no more data.")
-                    status = FrameResult("NO DATA. Route, timing and support remain inconclusive.", "No data returned.")
-                    terminalData = true
-                } else if (assembly.isNotEmpty()) {
-                    val bytes = rawFrame(text, responder)
-                    if (bytes.first() != 0x20 + nextSequence || nextSequence > 2)
-                        throw ExperimentStop("Wrong consecutive-frame sequence; no retry")
-                    val needed = minOf(7, 14 - assembly.size)
-                    if (bytes.size < needed + 1) throw ExperimentStop("Truncated consecutive frame")
-                    assembly += bytes.drop(1).take(needed)
-                    nextSequence++
-                    terminalData = assembly.size == 14
-                    status = if (terminalData) FrameResult(identityDescription(assembly))
-                        else FrameResult("Incomplete F187 transfer: ${assembly.size}/14 payload bytes retained.")
-                } else {
-                    val result = inspectFrame(text, responder)
-                    result.firstPayload?.let { assembly.addAll(it) }
-                    status = result
-                    if (result.pending) deadline = 5000L
-                    terminalData = !result.pending && result.firstPayload == null
-                }
-                partialSize = assembly.size
-                currentEvidence = "Responder $responder: ${status!!.description}"
+                partialSize = reply.assembly.size
+                reply.status?.let { currentEvidence = "Responder $responder: ${it.description}" }
             }
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val remaining = deadline - start.elapsedNow().inWholeMilliseconds
+                val remaining = reply.deadline - start.elapsedNow().inWholeMilliseconds
                 if (remaining <= 0) throw ExperimentStop("Deadline without terminal prompt at $command", "The scanner timed out.")
                 val chunk = withTimeout(remaining) { transport.read() }
                     ?: throw ExperimentStop("Disconnected before terminal prompt at $command", "The scanner disconnected.")
@@ -258,14 +223,8 @@ object IdentificationExperiment {
                     }
                 }
                 if (prompt) {
-                    if (!vehicle) {
-                        validateAdapter(command, adapterLines)
-                        return "Adapter accepted $command"
-                    }
-                    if (assembly.isNotEmpty() && assembly.size != 14)
-                        throw ExperimentStop("Prompt before complete F187 transfer. No retry.",
-                            "The scanner ended the reply early.")
-                    val final = status ?: throw ExperimentStop("Empty vehicle response", "The scanner returned no reply.")
+                    val final = reply.finish()
+                    if (!vehicle) return final.description
                     routeSummaries += "Read $attemptedFrames: ${final.summary}"
                     currentEvidence = null
                     partialSize = 0
@@ -305,7 +264,62 @@ object IdentificationExperiment {
             else "Synthetic attempt ended at settled prompts; no vehicle validation. No cleanup writes.")
     }
 
-    private data class FrameResult(
+    /** The live reader and private archive validate each reply with the same state machine. */
+    internal class Reply(private val command: String, private val responder: String?) {
+        var deadline = 2000L
+            private set
+        private val adapterLines = mutableListOf<String>()
+        var status: FrameResult? = null
+            private set
+        private var terminalData = false
+        private var sawEcho = false
+        private var nextSequence = 1
+        val assembly = mutableListOf<Int>()
+        fun acceptLine(text: String) {
+            if (text.isEmpty()) return
+            val compact = text.replace(" ", "").uppercase()
+            if (compact == command && !sawEcho && status == null && adapterLines.isEmpty()) { sawEcho = true; return }
+            if (responder == null) { adapterLines += text; return }
+            if (terminalData) throw ExperimentStop("Unexpected additional response at $command")
+            if (text == "NO DATA") {
+                if (assembly.isNotEmpty()) throw ExperimentStop(
+                    "NO DATA during adapter-managed continuation. No further bytes received.",
+                    "The scanner returned no more data.")
+                status = FrameResult("NO DATA. Route, timing and support remain inconclusive.", "No data returned.")
+                terminalData = true
+            } else if (assembly.isNotEmpty()) {
+                val bytes = rawFrame(text, responder)
+                if (bytes.first() != 0x20 + nextSequence || nextSequence > 2)
+                    throw ExperimentStop("Wrong consecutive-frame sequence; no retry")
+                val needed = minOf(7, 14 - assembly.size)
+                if (bytes.size < needed + 1) throw ExperimentStop("Truncated consecutive frame")
+                assembly += bytes.drop(1).take(needed)
+                nextSequence++
+                terminalData = assembly.size == 14
+                status = if (terminalData) FrameResult(identityDescription(assembly))
+                    else FrameResult("Incomplete F187 transfer: ${assembly.size}/14 payload bytes retained.")
+            } else {
+                val result = inspectFrame(text, responder)
+                result.firstPayload?.let { assembly.addAll(it) }
+                status = result
+                if (result.pending) deadline = 5000L
+                terminalData = !result.pending && result.firstPayload == null
+            }
+        }
+
+        fun finish(): FrameResult {
+            if (responder == null) {
+                validateAdapter(command, adapterLines)
+                return FrameResult("Adapter accepted $command")
+            }
+            if (assembly.isNotEmpty() && assembly.size != 14)
+                throw ExperimentStop("Prompt before complete F187 transfer. No retry.",
+                    "The scanner ended the reply early.")
+            return status ?: throw ExperimentStop("Empty vehicle response", "The scanner returned no reply.")
+        }
+    }
+
+    internal data class FrameResult(
         val description: String,
         val summary: String = "Part-number reply received. Module unverified.",
         val pending: Boolean = false,
@@ -376,7 +390,7 @@ object IdentificationExperiment {
     suspend fun rehearse(onUpdate: (ExperimentResult) -> Unit = {}): ExperimentResult =
         run(IdentificationRehearsalTransport(), onUpdate = onUpdate)
 
-    private class ExperimentStop(message: String, val summary: String = "The scanner returned an unexpected reply.") : Exception(message)
+    internal class ExperimentStop(message: String, val summary: String = "The scanner returned an unexpected reply.") : Exception(message)
 }
 
 /** Constructed responses, no device access. Route state is needed because both payloads are identical. */

@@ -51,6 +51,7 @@ fun HomeScreen(
     onOpenBench: () -> Unit,
     onOpenLive: () -> Unit,
     onOpenExperiment: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenPendingLive: () -> Unit,
     onDiscardPendingLive: () -> Unit,
 ) {
@@ -101,6 +102,9 @@ fun HomeScreen(
                 Text(stringResource(R.string.start))
             }
             Text(stringResource(R.string.tools_heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+            OutlinedButton(onClick = onOpenHistory, modifier = Modifier.fillMaxWidth()) {
+                Text("Identification history")
+            }
             OutlinedButton(onClick = onOpenBench, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.bench_open))
             }

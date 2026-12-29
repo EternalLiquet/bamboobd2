@@ -1,8 +1,13 @@
 # Project status
 
-Updated 2026-12-29 against [master at 86077b3](https://github.com/EternalLiquet/bamboobd2/commit/86077b3d3e4706f0da0601d8d2115fa11e72a4ac). Check [issues](https://github.com/EternalLiquet/bamboobd2/issues) and [pull requests](https://github.com/EternalLiquet/bamboobd2/pulls) for integration status.
+Updated 2026-12-29 against [master at 157113f](https://github.com/EternalLiquet/bamboobd2/commit/157113fe9743eaaddd7ec51bdba7958cf1f94e8f). Check [issues](https://github.com/EternalLiquet/bamboobd2/issues) and [pull requests](https://github.com/EternalLiquet/bamboobd2/pulls) for integration status.
 
-## Reliability changes
+## Identification and service work
+
+- [0.5 development · #77](https://github.com/EternalLiquet/bamboobd2/issues/77) adds [offline identification history](docs/IDENTIFICATION_HISTORY.md), including setup outcomes, per-route transfer evidence and comparison with an independent part number. A related Porsche model supports investigating route B. Neither route has a verified 92A module identity.
+- Oil and inspection readings still require a verified module and field mapping [#58](https://github.com/EternalLiquet/bamboobd2/issues/58). Service reset remains unavailable.
+
+## Reliability changes · [PR #76](https://github.com/EternalLiquet/bamboobd2/pull/76)
 
 | Issue | Software behavior | Remaining evidence |
 | --- | --- | --- |
