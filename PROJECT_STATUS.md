@@ -1,6 +1,6 @@
 # Project status
 
-Updated 2026-12-29 against [master at d432ffc](https://github.com/EternalLiquet/bamboobd2/commit/d432ffc20d6ca0d3442d67dca3195fb7cc36b0ff). Check [issues](https://github.com/EternalLiquet/bamboobd2/issues) and [pull requests](https://github.com/EternalLiquet/bamboobd2/pulls) for integration status.
+Updated 2026-12-29 against [master at ae0a70b](https://github.com/EternalLiquet/bamboobd2/commit/ae0a70b65e6637309e01c24f641a8efe9cb12bb0). Check [issues](https://github.com/EternalLiquet/bamboobd2/issues) and [pull requests](https://github.com/EternalLiquet/bamboobd2/pulls) for integration status.
 
 ## Android interface
 
