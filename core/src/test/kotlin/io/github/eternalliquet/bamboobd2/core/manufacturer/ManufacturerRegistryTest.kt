@@ -73,6 +73,7 @@ class ManufacturerRegistryTest {
         assertTrue(oil.reason.contains("Veepeak compatibility"))
         assertTrue(oil.reason.contains("Porsche Cars North America"))
         assertTrue(oil.reason.contains("not Cayenne"))
+        assertTrue(oil.reason.contains("unverified first-person/forum leads"))
         assertTrue(confirmed.capabilities.single { it.definition.id == "porsche.service-reset" }
             .reason.contains("never resets"))
     }
