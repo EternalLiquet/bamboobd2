@@ -5,13 +5,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -22,23 +27,51 @@ import io.github.eternalliquet.bamboobd2.app.AppViewModel
 import io.github.eternalliquet.bamboobd2.app.R
 import io.github.eternalliquet.bamboobd2.core.experiment.ExperimentOutcome
 import io.github.eternalliquet.bamboobd2.core.experiment.IdentificationExperiment
+import io.github.eternalliquet.bamboobd2.core.experiment.IdentificationPlan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val IdentificationPlan.label: String
+    get() = when (this) {
+        IdentificationPlan.BOTH -> "A then B · up to two reads"
+        IdentificationPlan.B_ONLY -> "B only · one read"
+    }
+
+@Composable
+private fun PlanPicker(plan: IdentificationPlan, select: (IdentificationPlan) -> Unit) {
+    Column(Modifier.selectableGroup()) {
+        for (option in listOf(IdentificationPlan.BOTH, IdentificationPlan.B_ONLY)) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .selectable(selected = plan == option, role = Role.RadioButton, onClick = { select(option) })
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = plan == option, onClick = null)
+                Text(option.label, Modifier.padding(start = 8.dp))
+            }
+        }
+    }
+}
 
 /** Owner-triggered fixed reads only; screen exit/background closes the owned connection. */
 @Composable
 fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
     val state by vm.experiment.collectAsStateWithLifecycle()
-    val connection by vm.connection.collectAsStateWithLifecycle()
+    val connection = vm.connection.collectAsStateWithLifecycle().value
     // Only when this connection's identity offers the experiment; recomputed as it changes.
     val adapter = remember(connection) { vm.experimentAdapter() }
     val reuseRequired by vm.experimentReuseRequired.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var reviewed by rememberSaveable { mutableStateOf(false) }
-    var showPlan by rememberSaveable { mutableStateOf(false) }
+    // A selection is local to this connection. Never restore consent from navigation or a saved report.
+    var selectedPlan by remember(connection) { mutableStateOf(IdentificationPlan.BOTH) }
+    val plan = selectedPlan
+    var reviewedPlan by remember(connection) { mutableStateOf<IdentificationPlan?>(null) }
+    val clearReview by rememberUpdatedState { reviewedPlan = null }
+    var showPlan by remember(connection) { mutableStateOf(false) }
     var showTranscript by rememberSaveable { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var exportText by remember { mutableStateOf("") }
@@ -66,7 +99,12 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
     val leave = { vm.stopExperiment(); onBack() }
     BackHandler(onBack = leave)
     DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) vm.stopExperiment() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                clearReview()
+                vm.stopExperiment()
+            }
+        }
         lifecycle.addObserver(observer)
         onDispose { vm.stopExperiment(); lifecycle.removeObserver(observer) }
     }
@@ -84,13 +122,8 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
         Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Check module part numbers", style = MaterialTheme.typography.headlineSmall)
-            Text("Read part-number information from two candidate modules. Their identities are not yet confirmed.")
-            Text("The app sends up to two reads. The scanner can automatically request more data for every accepted first frame before the app checks it. The app cannot limit how many of those messages the scanner sends.")
-            TextButton(onClick = { showPlan = !showPlan }) { Text(if (showPlan) "Hide exact requests and setup" else "Review exact requests and setup") }
-            if (showPlan) SelectionContainer {
-                Text(IdentificationExperiment.preview(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-            }
             if (state.busy) {
+                Text(state.plan.label, style = MaterialTheme.typography.titleMedium)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(if (state.result == null) "Connecting to scanner…" else "Reading module replies…")
                 Button(onClick = vm::stopExperiment, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
@@ -98,26 +131,53 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
             } else {
                 if (reuseRequired) {
                     Text("Unplug and reconnect the scanner before any further scan. Closing Bluetooth does not restore adapter settings.", color = MaterialTheme.colorScheme.error)
-                    OutlinedButton(onClick = { vm.confirmExperimentAdapterPowerCycle(); reviewed = false }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { vm.confirmExperimentAdapterPowerCycle() }, modifier = Modifier.fillMaxWidth()) {
                         Text("I unplugged and reconnected the scanner")
                     }
                 } else if (adapter == null) {
                     Text("Available only while connected to a car identified as a Porsche, with the second-generation (92A) Cayenne confirmed. Go back and connect first.")
                 } else {
-                    adapter.let { device ->
-                        Text("Scanner: ${device.name}. Starting closes the normal connection and opens a separate one for this experiment.", style = MaterialTheme.typography.titleMedium)
-                        Text("Park securely, parking brake applied, ignition on and engine off. Use stable power and close other diagnostic apps. Stop for warnings, display disturbance or abnormal sounds.")
-                        Row {
-                            Checkbox(checked = reviewed, onCheckedChange = { reviewed = it })
-                            Text("I reviewed the test and approve these two reads with automatic scanner flow control. The car is parked and ready.", modifier = Modifier.padding(top = 8.dp))
+                    Text("Neither route has a confirmed module identity on this Cayenne.")
+                    PlanPicker(plan) { choice ->
+                        if (choice != selectedPlan) {
+                            reviewedPlan = null
+                            selectedPlan = choice
                         }
-                        Button(onClick = {
-                            if (vm.startExperiment(reviewed)) { reviewed = false; showTranscript = false; exportMessage = null }
-                            else exportMessage = "Another session is active, or the adapter needs a power cycle. Finish that before starting."
-                        }, colors = bambooButtonColors(), enabled = reviewed, modifier = Modifier.fillMaxWidth()) { Text("Connect and run two reads") }
+                    }
+                    val both = plan == IdentificationPlan.BOTH
+                    Text(if (both) "The app tries A first. An incomplete reply stops the test before B."
+                        else "The app tries B once. It skips A entirely.")
+                    Text("The scanner can automatically request more data for every accepted first frame before the app checks it. The app cannot limit how many of those messages the scanner sends.")
+                    TextButton(onClick = { showPlan = !showPlan }) {
+                        Text(if (showPlan) "Hide exact requests and setup" else "Review exact requests and setup")
+                    }
+                    if (showPlan) SelectionContainer {
+                        Text(remember(plan) { IdentificationExperiment.preview(plan) },
+                            fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Scanner: ${adapter.name}. Starting closes the normal connection and opens a separate one for this experiment.", style = MaterialTheme.typography.titleMedium)
+                    Text("Park securely, parking brake applied, ignition on and engine off. Use stable power and close other diagnostic apps. Stop for warnings, display disturbance or abnormal sounds.")
+                    val reviewed = reviewedPlan == plan
+                    Row(Modifier.fillMaxWidth().toggleable(value = reviewed, role = Role.Checkbox,
+                        onValueChange = { reviewedPlan = if (it && selectedPlan == plan) plan else null }).padding(vertical = 8.dp)) {
+                        Checkbox(checked = reviewed, onCheckedChange = null)
+                        val reads = if (both) "up to two reads (A then B)" else "one read on B only"
+                        Text("I reviewed the test and approve $reads with automatic scanner flow control. The car is parked and ready.",
+                            Modifier.padding(start = 12.dp))
+                    }
+                    Button(onClick = {
+                        val approved = reviewedPlan == plan && selectedPlan == plan && vm.connection.value === connection
+                        reviewedPlan = null
+                        if (vm.startExperiment(reviewed = approved, plan = plan)) {
+                            showTranscript = false
+                            exportMessage = null
+                        } else exportMessage = "Check the current connection, scanner and review before starting again."
+                    }, colors = bambooButtonColors(), enabled = reviewed, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (both) "Connect and run A then B" else "Connect and run B only")
                     }
                 }
-                if (state.result != null || state.phase != "Choose your paired scanner") {
+                if (state.captureId != null) {
+                    Text("Last attempt · ${state.plan.label}", style = MaterialTheme.typography.titleSmall)
                     Text(when (state.result?.outcome) {
                         ExperimentOutcome.OBSERVED -> "Read attempt finished"
                         ExperimentOutcome.CANCELLED -> "Read cancelled"
@@ -135,7 +195,7 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
                     OutlinedButton(onClick = { exportText = previousReport!!; reviewExport = true }, modifier = Modifier.fillMaxWidth()) { Text("Export previous private report") }
                 }
             }
-            if (state.result != null || state.phase != "Choose your paired scanner") {
+            if (state.captureId != null) {
                 TextButton(onClick = { showTranscript = !showTranscript }) { Text(if (showTranscript) "Hide reply details" else "Show reply details") }
                 if (showTranscript) SelectionContainer {
                     Text(state.result?.privateReport() ?: state.phase, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)

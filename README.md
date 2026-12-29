@@ -24,6 +24,8 @@ For current scope and evidence, start with [project status](PROJECT_STATUS.md). 
 
 [PR #72](https://github.com/EternalLiquet/bamboobd2/pull/72) added a remembered scanner, connection-bound vehicle identification, manufacturer services and diagnostic export. [Vehicle startup](docs/VEHICLE_STARTUP.md) now checks adapter recovery before live discovery. Scan results distinguish a failed read, partial data and two valid empty code lists.
 
-The [Cayenne experiment](docs/IDENTIFICATION_EXPERIMENT.md) uses adapter-managed flow control on the same two routes where earlier tests returned partial F187 replies. The experiment requires owner review and a separate connection. After any command attempt, the app requires acknowledgment of an adapter power cycle before reuse. Successful recovery and full replies on the target hardware remain unverified.
+Under **On this device**, [Identification history](docs/IDENTIFICATION_HISTORY.md) shows how far a saved Cayenne attempt got, and [Service journal](docs/SERVICE_JOURNAL.md) compares manual dashboard readings by vehicle slot and display label. Both tools work offline. The [Android interface](docs/DESIGN.md) follows the system light or dark setting.
+
+The [Cayenne experiment](docs/IDENTIFICATION_EXPERIMENT.md) uses adapter-managed flow control on the same two routes where earlier tests returned partial F187 replies. The owner can choose both routes in sequence or B alone, once. B is a candidate for the cluster. Neither route has a confirmed identity. The experiment requires owner review and a separate connection. After any command attempt, the app requires acknowledgment of an adapter power cycle before reuse. Successful recovery and full replies on the target hardware remain unverified.
 
 See [project status](PROJECT_STATUS.md) for evidence and [build instructions](docs/BUILD.md) for checks and APK identity.

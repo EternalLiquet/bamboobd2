@@ -48,7 +48,7 @@ Redacted before writing to disk, and again on export:
 
 Kept for debugging: requests, responder IDs, protocol replies, timing, errors, adapter name, app version. **The export is not anonymous.** The adapter name, timestamps and module replies (for example part numbers) remain. Review it before sharing it publicly.
 
-The v6 experiment receives the F187 first frame and its continuation in the same exchange. The log can retain part-number bytes for that responder while still redacting VIN data. Older manual flow-control logs can also retain the immediately following continuation. Adapter-generated flow control is invisible to the host log.
+The experiment records its selected plan ID at operation start. Both v6 and v7 expect the F187 first frame and its continuation in the same exchange. The log can retain part-number bytes for that responder while still redacting VIN data. Older manual flow-control logs can also retain the immediately following continuation. Adapter-generated flow control is invisible to the host log.
 
 ## Code
 

@@ -26,6 +26,8 @@ class IdentificationHistoryTest {
         val run = IdentificationExperiment.rehearse()
         val data = requireNotNull(IdentificationHistory.analyze(run.report()))
         assertTrue(data.synthetic)
+        assertEquals(6, data.planVersion)
+        assertEquals(IdentificationExperiment.PLAN_ID, data.planId)
         assertEquals(listOf("793", "77E"), data.routes.map { it.responder })
         assertEquals(listOf("DEMO1234567", "DEMO1234568"), data.routes.map { it.partNumber })
         val a = data.routes.first()
@@ -38,6 +40,56 @@ class IdentificationHistoryTest {
         assertNull(a.matchesReference(""))
         assertFalse(data.toString().contains("DEMO1234567"))
         assertFalse(data.toString().contains("ELM327"))
+    }
+
+    @Test fun bOnlyReviewsJustTheSelectedResponderEvenWithoutARequest() = runTest {
+        val plan = IdentificationPlan.B_ONLY
+        val run = IdentificationExperiment.rehearse(plan)
+        val data = requireNotNull(IdentificationHistory.analyze(run.report()))
+        assertEquals(7, data.planVersion)
+        assertEquals(plan.id, data.planId)
+        assertEquals("B", data.routes.single().route)
+        assertEquals("77E", data.routes.single().responder)
+        assertEquals("DEMO1234568", data.routes.single().partNumber)
+        assertEquals(false, data.routes.single().matchesReference("DEMO123"))
+
+        val notStarted = """{"plan":"${plan.id}","outcome":"NOT_STARTED","vehicleRequestsAttempted":0}"""
+        val preflight = run.copy(outcome = ExperimentOutcome.STOPPED, recording = run.recording.copy(steps = emptyList()),
+            preflightChunks = listOf(ReplayChunk(0, "unfinished")), requestAtMillis = emptyList())
+        for (report in listOf(notStarted, preflight.report())) {
+            val review = requireNotNull(IdentificationHistory.analyze(report))
+            assertEquals(7, review.planVersion)
+            assertEquals(plan.id, review.planId)
+            assertEquals("B", review.routes.single().route)
+            assertEquals("77E", review.routes.single().responder)
+            assertEquals("Not attempted", review.routes.single().result)
+            assertNull(review.routes.single().byteCount)
+        }
+        assertNull(IdentificationHistory.analyze(notStarted.replace(":0", ":1")))
+    }
+
+    @Test fun bOnlyHistoryRejectsMixedPlansExtraCommandsAndFalseCompletions() = runTest {
+        val plan = IdentificationPlan.B_ONLY
+        val run = IdentificationExperiment.rehearse(plan)
+        val both = IdentificationExperiment.rehearse()
+        for (bad in listOf(
+            run.report().replaceFirst(plan.id, both.recording.id),
+            both.report().replaceFirst(both.recording.id, plan.id),
+            run.report().replace(plan.id, both.recording.id),
+            both.report().replace(both.recording.id, plan.id),
+            run.report().replace("ATCRA77E", "ATCRA793"),
+            run.copy(recording = run.recording.copy(steps = run.recording.steps + run.recording.steps.last()),
+                requestAtMillis = run.requestAtMillis + run.requestAtMillis.last()).report(),
+        )) assertNull(IdentificationHistory.analyze(bad))
+        val firstB = first.replace("793", "77E")
+        val secondB = second.replace("793", "77E")
+        for ((reply, count) in listOf(first + second + last + ">" to 0, firstB + second + last + ">" to 6,
+            firstB + ">" to 6, firstB + secondB + ">" to 13)) {
+            val route = requireNotNull(IdentificationHistory.analyze(run.withRead(reply).report())).routes.single()
+            assertEquals("B", route.route)
+            assertEquals(count, route.byteCount)
+            assertNull(route.partNumber)
+        }
     }
 
     @Test fun preservesPartialBytesWithoutAttributingATransfer() = runTest {

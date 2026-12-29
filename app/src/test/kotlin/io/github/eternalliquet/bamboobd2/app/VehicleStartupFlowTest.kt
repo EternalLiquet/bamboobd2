@@ -2,6 +2,9 @@ package io.github.eternalliquet.bamboobd2.app
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -13,13 +16,19 @@ import io.github.eternalliquet.bamboobd2.app.bluetooth.RfcommSocket
 import io.github.eternalliquet.bamboobd2.app.connection.Blocker
 import io.github.eternalliquet.bamboobd2.app.connection.ConnectionState
 import io.github.eternalliquet.bamboobd2.app.connection.VehicleStatus
+import io.github.eternalliquet.bamboobd2.core.experiment.IdentificationExperiment
+import io.github.eternalliquet.bamboobd2.core.experiment.IdentificationHistory
+import io.github.eternalliquet.bamboobd2.core.experiment.IdentificationPlan
 import io.github.eternalliquet.bamboobd2.core.manufacturer.MakeEvidence
 import io.github.eternalliquet.bamboobd2.core.manufacturer.porsche.Porsche
 import io.github.eternalliquet.bamboobd2.core.session.SessionState
 import io.github.eternalliquet.bamboobd2.core.storage.FileSessionStore
+import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -113,6 +122,59 @@ class VehicleStartupFlowTest {
         idleUntil(20) { vm.connection.value is ConnectionState.Ready }
         assertEquals(TestCars.IDENTIFY_WITH_VIN, next.writes())
         assertEquals("Subaru", context().make.entryOrNull!!.make)
+    }
+
+    @Test fun changingRoutesClearsConsentAndFailedConnectKeepsTheReviewedPlan() {
+        val car = ScriptedElmSocket(TestCars.cayenne).also { sockets += it }
+        val failure = ScriptedElmSocket(connectError = IOException("constructed failure")).also { sockets += it }
+        vm.connectForTest()
+        vm.confirmProfile(Porsche.CAYENNE_92A.id)
+        waitForText("Open experiment")
+        fun click(label: String) = rule.onNodeWithText(label).performScrollTo().performClick()
+        fun consent() = rule.onNodeWithText("I reviewed", substring = true).performScrollTo()
+        val both = "A then B · up to two reads"
+        val single = "B only · one read"
+        val start = "Connect and run B only"
+        click("Open experiment")
+        rule.onNodeWithText(both).assertIsSelected()
+        click("Review exact requests and setup")
+        rule.onNodeWithText(IdentificationExperiment.preview()).assertExists()
+        consent().performClick()
+        rule.onNodeWithText("Connect and run A then B").assertIsEnabled()
+        click(single)
+        rule.onNodeWithText(IdentificationExperiment.preview(IdentificationPlan.B_ONLY)).assertExists()
+        rule.onNodeWithText(IdentificationExperiment.preview()).assertDoesNotExist()
+        consent().assertIsOff().performClick()
+        rule.onNodeWithText(start).assertIsEnabled()
+        click(both)
+        click(single)
+        rule.onNodeWithText(start).assertIsNotEnabled()
+        consent().assertIsOff().performClick()
+        rule.activityRule.scenario.recreate()
+        waitForText(both)
+        rule.onNodeWithText(both).assertIsSelected()
+        consent().assertIsOff()
+        click(single)
+        consent().performClick()
+        assertEquals(1, opened.size)
+        assertEquals(TestCars.IDENTIFY_WITH_VIN, car.writes())
+        click(start)
+        waitForText("Report saved privately")
+        assertTrue(car.isClosed && failure.isClosed)
+        assertTrue(failure.writes().isEmpty())
+        assertFalse(vm.experimentReuseRequired.value)
+        val planId = "single-endpoint-b-f187-adapter-flow-control-v7"
+        val report = requireNotNull(runBlocking { vm.savedExperimentReport() })
+        assertEquals(planId, JSONObject(report).getString("plan"))
+        assertEquals("NOT_STARTED", JSONObject(report).getString("outcome"))
+        val review = requireNotNull(IdentificationHistory.analyze(report))
+        assertEquals(7, review.planVersion)
+        assertEquals("B", review.routes.single().route)
+        val sessions = JSONObject(vm.diagnostics.export().json!!).getJSONArray("sessions")
+        val events = sessions.getJSONObject(sessions.length() - 1).getJSONArray("events")
+        val log = (0 until events.length()).map { events.getJSONObject(it) }
+        assertEquals(planId, log.single { it.getString("kind") == "operation_start" }.getString("detail"))
+        assertEquals(2, opened.size)
     }
 
     @Test fun rejectedSetupClosesSocketBeforeDiscoveryAndShowsRecovery() {

@@ -27,29 +27,63 @@ data class ExperimentResult(
         .encodeToString(serializer(), this)
 }
 
+/** Only these fixed selections can be started. Imported recordings never supply a route. */
+enum class IdentificationPlan(val id: String, internal val version: Int) {
+    BOTH(IdentificationExperiment.PLAN_ID, 6),
+    B_ONLY("single-endpoint-b-f187-adapter-flow-control-v7", 7);
+
+    internal val routes: List<IdentificationRoute> get() = when (this) {
+        BOTH -> listOf(IdentificationRoute.A, IdentificationRoute.B)
+        B_ONLY -> listOf(IdentificationRoute.B)
+    }
+}
+
+internal enum class IdentificationRoute(val header: String, val responder: String) {
+    A("729", "793"),
+    B("714", "77E"),
+}
+
 /** Fixed experiment. Explicit LIVE entry point is separate from rehearsal and never accepts imported commands. */
 object IdentificationExperiment {
     const val PLAN_ID = "two-endpoint-f187-adapter-flow-control-v6"
     const val RAW_REQUEST = "0322F18700000000"
     private val setup = listOf("ATPC", "ATD", "ATM0", "ATI", "ATE0", "ATL0", "ATS1", "ATH1", "ATD0",
         "ATR1", "ATAT0", "ATST7D", "ATTP6", "ATCAF0", "ATCFC0", "ATCEA", "ATAL")
+    private val changeRoute = listOf("ATCFC0", "ATPC", "ATCAF0", "ATCEA", "ATAL")
+
     // ELM327DSL pp14, 18, 62–63: CFC operates independently of CAF. Mode 1
     // needs both the outgoing header and data set before enabling responses.
-    private val routeA = listOf("ATSH729", "ATCRA793", "ATFCSH729", "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATBI")
-    private val routeB = listOf("ATCFC0", "ATPC", "ATCAF0", "ATCEA", "ATAL",
-        "ATSH714", "ATCRA77E", "ATFCSH714", "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATBI")
-    val commands: List<String> get() = setup + routeA + RAW_REQUEST + routeB + RAW_REQUEST
+    private fun setupFor(index: Int, route: IdentificationRoute): List<String> =
+        (if (index == 0) setup else changeRoute) + listOf(
+            "ATSH${route.header}", "ATCRA${route.responder}", "ATFCSH${route.header}", "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATBI",
+        )
+
+    val commands: List<String> get() = commandsFor(IdentificationPlan.BOTH)
+
+    fun commandsFor(plan: IdentificationPlan): List<String> =
+        plan.routes.flatMapIndexed { index, route -> setupFor(index, route) + RAW_REQUEST }
+
     private const val UNKNOWN = "Diagnostic family, module identity and Porsche applicability remain unknown. No service fields or reset verified."
 
-    fun preview(): String = buildString {
-        appendLine("$PLAN_ID — fixed identification experiment; a live run requires an explicit operator action.")
-        appendLine("Assumption: normal ISO-TP, 11-bit CAN, 500 kbit/s. A 729 -> 793 is an unverified reported endpoint, module identity unknown; B 714 -> 77E is a low-confidence Golf/VAG-analogy cluster hypothesis, not verified for Cayenne.")
-        commands.forEachIndexed { index, command ->
-            if (index == setup.size + routeA.size + 1) appendLine("Wait at least 1 second after A's terminal prompt.")
+    fun preview(plan: IdentificationPlan = IdentificationPlan.BOTH): String = buildString {
+        appendLine("${plan.id}. A live run requires an explicit operator action.")
+        appendLine("This experiment assumes normal ISO-TP, 11-bit CAN and 500 kbit/s.")
+        if (plan == IdentificationPlan.BOTH) {
+            appendLine("A 729 -> 793 is a reported route with module identity unknown.")
+        }
+        appendLine("B 714 -> 77E is a low-confidence cluster hypothesis based on a Porsche 981 and a Golf. The Cayenne may route it to a different module.")
+        val sequence = commandsFor(plan)
+        sequence.forEachIndexed { index, command ->
+            if (index > 0 && sequence[index - 1] == RAW_REQUEST) appendLine("Wait at least 1 second after A's terminal prompt.")
             appendLine("${index + 1}. $command\\r")
         }
-        appendLine("At most two F187 requests from the app. No manual continuation, retry, fallback or cleanup writes.")
-        appendLine("The adapter can send flow control for every accepted first frame before the app validates it. Mode 1 uses 729 or 714 respectively, data 30 02 0A (two frames, 10 ms separation), adapter padding. The app cannot count or cap these transmissions.")
+        appendLine(when (plan) {
+            IdentificationPlan.BOTH -> "At most two F187 requests from the app."
+            IdentificationPlan.B_ONLY -> "At most one F187 request from the app."
+        })
+        appendLine("No manual continuation, retry, fallback or cleanup writes.")
+        val headers = plan.routes.joinToString(" or ") { it.header }
+        appendLine("The adapter can send flow control for every accepted first frame before the app validates it. Mode 1 uses $headers, data 30 02 0A (two frames, 10 ms separation), adapter padding. The app cannot count or cap these transmissions.")
         appendLine("2s exchange / pending up to 5s from request / 60s total; 64 KiB transcript and 256 received lines.")
         appendLine("Accept multipart data only as a matching 14-byte F187 reply with CF21 then CF22 before the same prompt. Incomplete transfer or rejected setup stops the attempt. Actual adapter support is unknown.")
         appendLine("Live execution drains startup bytes for up to 2s; a prompt or 250ms quiet period permits the existing ATPC handshake. Partial or malformed input stops before writing. ATPC must return OK and a prompt before further setup. The caller must exclusively own and close the connection, without reconnect.")
@@ -81,29 +115,33 @@ object IdentificationExperiment {
     suspend fun run(
         transport: AdapterTransport,
         timeSource: TimeSource = TimeSource.Monotonic,
+        plan: IdentificationPlan = IdentificationPlan.BOTH,
         onUpdate: (ExperimentResult) -> Unit = {},
     ): ExperimentResult {
         require(transport.kind == TransportKind.FAKE) { "Rehearsal accepts FAKE only; use the explicit live entry point for an operator-triggered run" }
-        return execute(transport, timeSource, false, onUpdate)
+        return execute(transport, timeSource, false, plan, onUpdate)
     }
 
     /** Caller owns this exclusive connection and must close it on every exit, including cancellation. */
     suspend fun runLive(
         transport: AdapterTransport,
         timeSource: TimeSource = TimeSource.Monotonic,
+        plan: IdentificationPlan = IdentificationPlan.BOTH,
         onUpdate: (ExperimentResult) -> Unit = {},
     ): ExperimentResult {
         require(transport.kind == TransportKind.LIVE) { "Live experiment requires a LIVE transport; imported REPLAY and FAKE cannot activate it" }
-        return execute(transport, timeSource, true, onUpdate)
+        return execute(transport, timeSource, true, plan, onUpdate)
     }
 
     private suspend fun execute(
         transport: AdapterTransport,
         timeSource: TimeSource,
         live: Boolean,
+        plan: IdentificationPlan,
         onUpdate: (ExperimentResult) -> Unit,
     ): ExperimentResult {
         val started = timeSource.markNow()
+        val routes = plan.routes
         val preflightChunks = mutableListOf<ReplayChunk>()
         val requestAtMillis = mutableListOf<Long>()
         val recorder = CaptureRecorder(timeSource)
@@ -116,7 +154,7 @@ object IdentificationExperiment {
         var partialSize = 0
         fun publish(outcome: ExperimentOutcome, reason: String, message: String = ""): ExperimentResult = ExperimentResult(
             outcome, (observations + listOfNotNull(currentEvidence) + reason + UNKNOWN).distinct().joinToString(" "),
-            recorder.script(PLAN_ID, (if (live) "Bluetooth Classic identification attempt" else "Constructed software rehearsal") +
+            recorder.script(plan.id, (if (live) "Bluetooth Classic identification attempt" else "Constructed software rehearsal") +
                 " with adapter-managed flow control (mode 1). Host attempt and receive times only. " +
                 "Adapter transmissions and ECU timing are unobserved. Outcome: $outcome. $reason")
                 .copy(provenance = if (live) "RAW_CAPTURE" else "SYNTHETIC", sourceTier = if (live) "capture" else "constructed"),
@@ -172,7 +210,7 @@ object IdentificationExperiment {
             currentCoroutineContext().ensureActive()
             val vehicle = responder != null
             currentEvidence = null
-            if (vehicle && (++attemptedFrames > 2 || command != RAW_REQUEST)) throw ExperimentStop("Unexpected vehicle request")
+            if (vehicle && (++attemptedFrames > routes.size || command != RAW_REQUEST)) throw ExperimentStop("Unexpected vehicle request")
             val writeBytes = command.length + 1
             if (writeBytes > 65536 - retainedBytes) throw ExperimentStop("64 KiB transcript cap exceeded before write")
             retainedBytes += writeBytes
@@ -229,11 +267,12 @@ object IdentificationExperiment {
         try {
             withTimeout(60000L) {
                 if (live) drainStartup()
-                for (command in setup + routeA) exchange(command)
-                observations += "A (729 -> 793): ${exchange(RAW_REQUEST, "793")}"
-                delay(1000L)
-                for (command in routeB) exchange(command)
-                observations += "B (714 -> 77E): ${exchange(RAW_REQUEST, "77E")}"
+                for ((index, route) in routes.withIndex()) {
+                    if (index > 0) delay(1000L)
+                    for (command in setupFor(index, route)) exchange(command)
+                    val reply = exchange(RAW_REQUEST, route.responder)
+                    observations += "${route.name} (${route.header} -> ${route.responder}): $reply"
+                }
                 currentEvidence = null
             }
         } catch (e: TimeoutCancellationException) {
@@ -393,8 +432,10 @@ object IdentificationExperiment {
         if (!valid) throw ExperimentStop("Adapter precondition failed at $command", "The scanner rejected the required setup.")
     }
 
-    suspend fun rehearse(onUpdate: (ExperimentResult) -> Unit = {}): ExperimentResult =
-        run(IdentificationRehearsalTransport(), onUpdate = onUpdate)
+    suspend fun rehearse(
+        plan: IdentificationPlan = IdentificationPlan.BOTH,
+        onUpdate: (ExperimentResult) -> Unit = {},
+    ): ExperimentResult = run(IdentificationRehearsalTransport(), plan = plan, onUpdate = onUpdate)
 
     internal class ExperimentStop(
         message: String,

@@ -62,7 +62,7 @@ The saved scanner's name and Bluetooth address are kept in app-private `SharedPr
 - **Porsche** (WMIs WP0, WP1). Profiles: Cayenne 9PA (2003–2010), 92A (2011–2018), 9YA (2019 and later). Capabilities: the [module part-number experiment](IDENTIFICATION_EXPERIMENT.md), *Research only* and only with the 92A confirmed on this connection; oil service, intermediate inspection and main inspection counters, each listed separately as unavailable (no verified definition, issue #58, and module identity required); service resets, not supported.
 - **Subaru** (WMIs JF1, JF2, 4S3, 4S4). Profiles: BRZ ZC6 (2013–2020), ZD8 (2022 and later). No Subaru-specific capability; generic scans cover the BRZ.
 
-The [v6 experiment](IDENTIFICATION_EXPERIMENT.md) uses adapter-managed flow control on the same two fixed routes. It retains explicit review, a separate connection and the persisted power-cycle guard. It can run only from the Porsche section when the current VIN indicates Porsche (or the user chose Porsche without a VIN) and the user confirmed the 92A. A remembered scanner or a previous car never enables it.
+The [identification experiment](IDENTIFICATION_EXPERIMENT.md) uses adapter-managed flow control. The default v6 selection covers the two fixed routes. The narrower v7 selection covers B alone. It retains explicit review, a separate connection and the persisted power-cycle guard. It can run only from the Porsche section when the current VIN indicates Porsche (or the user chose Porsche without a VIN) and the user confirmed the 92A. A remembered scanner or a previous car never enables it.
 
 ## Adding a manufacturer or capability
 
