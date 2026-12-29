@@ -16,8 +16,8 @@ android {
         // Provisional product baseline: docs/ANDROID_MILESTONE_1.md, "Platform baseline".
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.5.0-dev.20261229"
+        versionCode = 9
+        versionName = "0.6.0-dev.20261229"
     }
 
     buildTypes {

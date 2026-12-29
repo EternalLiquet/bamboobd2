@@ -52,6 +52,7 @@ fun HomeScreen(
     onOpenLive: () -> Unit,
     onOpenExperiment: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenJournal: () -> Unit,
     onOpenPendingLive: () -> Unit,
     onDiscardPendingLive: () -> Unit,
 ) {
@@ -102,6 +103,9 @@ fun HomeScreen(
                 Text(stringResource(R.string.start))
             }
             Text(stringResource(R.string.tools_heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+            OutlinedButton(onClick = onOpenJournal, modifier = Modifier.fillMaxWidth()) {
+                Text("Service journal")
+            }
             OutlinedButton(onClick = onOpenHistory, modifier = Modifier.fillMaxWidth()) {
                 Text("Identification history")
             }
