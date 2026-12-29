@@ -26,12 +26,13 @@ fun main(args: Array<String>) = runBlocking {
         }
         "fixture" -> print(Json { prettyPrint = true }.encodeToString(ManufacturerRecording.serializer(), OfflineExample.recording()))
         "analyze" -> print(OfflineDiagnostics.analyze(ManufacturerRecording.parse(readBounded(args.getOrNull(1)))).render())
+        "oil-history" -> print(OilHistoryLocator.render(readBounded(args.getOrNull(1))))
         "capture" -> {
             require(args.size == 4) { "capture needs input path, explicit protocol (UNKNOWN/UDS/KWP) and framing" }
             val recording = ManufacturerRecording.fromCapture(readBounded(args[1]), DiagnosticProtocol.valueOf(args[2]), RecordedFraming.valueOf(args[3]))
             print(OfflineDiagnostics.analyze(recording).render())
         }
-        else -> error("Use plan, demo, fixture, analyze <file>, or capture <file> <protocol> <framing>")
+        else -> error("Use plan, demo, fixture, analyze <file>, oil-history <file>, or capture <file> <protocol> <framing>")
     }
 }
 
