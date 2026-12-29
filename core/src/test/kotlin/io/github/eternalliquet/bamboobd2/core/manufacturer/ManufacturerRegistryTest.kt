@@ -76,6 +76,21 @@ class ManufacturerRegistryTest {
     }
 
     @Test
+    fun maintenanceEvidenceWaitsFor92aProfile() {
+        val unconfirmed = registry.resolve(evidence(CAYENNE))
+        assertEquals(CapabilityStatus.NEEDS_CONFIRMATION, unconfirmed.status("porsche.cayenne92a.oil-service-read"))
+
+        val first = registry.resolve(evidence(CAYENNE), Porsche.CAYENNE_9PA.id)
+        assertEquals(CapabilityStatus.UNAVAILABLE, first.status("porsche.cayenne92a.oil-service-read"))
+        assertTrue(first.capabilities.single { it.definition.id == "porsche.cayenne92a.oil-service-read" }
+            .reason.contains("Not prepared for"))
+
+        val third = registry.resolve(evidence(CAYENNE), Porsche.CAYENNE_9YA.id)
+        assertEquals(CapabilityStatus.UNAVAILABLE, third.status("porsche.cayenne92a.oil-service-read"))
+        assertTrue(third.capabilities.single { it.definition.id == "porsche.cayenne92a.oil-service-read" }
+            .reason.contains("Not prepared for"))
+    }
+    @Test
     fun capabilitiesNeedConfirmationAndModulesCannotBeWaived() {
         val unconfirmed = registry.resolve(evidence(CAYENNE))
         assertEquals(CapabilityStatus.NEEDS_CONFIRMATION, unconfirmed.status(EXPERIMENT))
