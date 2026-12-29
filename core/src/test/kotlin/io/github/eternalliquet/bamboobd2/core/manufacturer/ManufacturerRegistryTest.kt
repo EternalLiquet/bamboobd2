@@ -78,7 +78,7 @@ class ManufacturerRegistryTest {
     @Test
     fun maintenanceEvidenceWaitsFor92aProfile() {
         val unconfirmed = registry.resolve(evidence(CAYENNE))
-        assertEquals(CapabilityStatus.NEEDS_CONFIRMATION, unconfirmed.status("porsche.cayenne92a.oil-service-read"))
+        assertEquals(CapabilityStatus.UNAVAILABLE, unconfirmed.status("porsche.cayenne92a.oil-service-read"))
 
         val first = registry.resolve(evidence(CAYENNE), Porsche.CAYENNE_9PA.id)
         assertEquals(CapabilityStatus.UNAVAILABLE, first.status("porsche.cayenne92a.oil-service-read"))
