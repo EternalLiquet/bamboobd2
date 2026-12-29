@@ -60,6 +60,10 @@ ATAL
 - An initial `NO DATA`, coherent negative 11 or 31, or pending-only reply ending at a prompt can permit route B. A first frame followed by silence, a prompt or `NO DATA` without the remaining bytes stops the run. Reject other denials or mismatched services. Never retry, probe another identifier, start a diagnostic session, request security access or send cleanup on cancellation.
 - Keep host request times, received chunks and the plan identifier in private reports. Any adapter-generated response is inferred. Synthetic runs exercise the parser and socket lifecycle only. Successful multipart delivery through the actual Veepeak still requires an owner capture.
 
+## Saved evidence
+
+[Identification history](IDENTIFICATION_HISTORY.md) reviews previous attempts offline. The separate 981 evidence makes route B worth investigating but does not identify a 92A cluster.
+
 ## Operation and recovery
 
 The [Porsche capability](VEHICLE_STARTUP.md) requires make evidence or explicit manual selection and a confirmed 92A profile. The owner reviews the exact plan and starts it explicitly under the [live-test conditions](LIVE_TEST_GATE.md). Stop, backgrounding or cancellation closes the socket. Imported recordings cannot run this experiment. Exports remain explicit and private by default.

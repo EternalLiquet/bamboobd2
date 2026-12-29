@@ -24,6 +24,7 @@ import io.github.eternalliquet.bamboobd2.app.connection.SavedAdapter
 import io.github.eternalliquet.bamboobd2.app.connection.SavedAdapterStore
 import io.github.eternalliquet.bamboobd2.app.connection.VehicleConnection
 import io.github.eternalliquet.bamboobd2.app.connection.VehicleStatus
+import io.github.eternalliquet.bamboobd2.app.saved.IdentificationArchive
 import io.github.eternalliquet.bamboobd2.core.manufacturer.CapabilityStatus
 import io.github.eternalliquet.bamboobd2.core.manufacturer.ManufacturerRegistry
 import kotlinx.coroutines.flow.first
@@ -474,6 +475,7 @@ class AppViewModel @JvmOverloads constructor(
 
     private val _experiment = MutableStateFlow(ExperimentUiState())
     val experiment: StateFlow<ExperimentUiState> = _experiment.asStateFlow()
+    internal val identificationArchive = IdentificationArchive(File(application.filesDir, "identification"))
     private val experimentPreferences = application.getSharedPreferences("identification-safety", 0)
     private val _experimentReuseRequired = MutableStateFlow(experimentPreferences.getBoolean("power-cycle-required", false))
     val experimentReuseRequired: StateFlow<Boolean> = _experimentReuseRequired.asStateFlow()
