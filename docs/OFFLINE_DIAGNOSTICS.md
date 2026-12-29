@@ -4,6 +4,8 @@ The portable `core.offline` API inspects manufacturer recordings without opening
 
 ## Small entry points
 
+- [Locate oil history fields](OIL_HISTORY_SEARCH.md) with `-Pmode=oil-history` using independent last-service mileage and date records paired with existing read excerpts. Matches remain offline hypotheses.
+
 - `ManufacturerRecording.fromCapture(json, DiagnosticProtocol.UDS, RecordedFraming.CAN_11BIT_HEADERS)` imports the existing capture JSON shape as inert data. Select `UNKNOWN` when protocol is unknown. Use `.copy(expectedResponder = ..., vehicleAlias = ..., vehicleApplicability = ..., moduleIdentity = ...)` only with explicitly supplied metadata. A vehicle alias is a local pseudonym, never a VIN.
 - `ManufacturerRecording.parse(json)` imports a wrapper with `script`, `protocol`, `framing` and optional identity fields. The script uses the existing capture schema, including byte-preserving chunk text and milliseconds relative to each request.
 - `OfflineDiagnostics.analyze(recording).render()` explains framing, correlation and uncertainty.
@@ -44,4 +46,4 @@ The PR63 counter experiments informed the separate categories, explicit all-ones
 
 ## Privacy
 
-Text reports omit raw request/reply payloads, user-provided identity strings, source text and operation descriptions. Full evidence objects still retain them locally. This is minimization, not a general VIN/serial detector: review all files under [CAPTURE_IMPORT.md](CAPTURE_IMPORT.md) before sharing, publishing or adding fixtures to Git. Imported data cannot be sent by these APIs. Normal replay validation still rejects manufacturer commands.
+The oil-history locator prints configured CAN IDs and the observed read service and identifier keys, without reply data or private labels. Other offline text reports omit raw request/reply payloads, user-provided identity strings, source text and operation descriptions. Full evidence objects still retain them locally. This is minimization, not a general VIN/serial detector: review all files under [CAPTURE_IMPORT.md](CAPTURE_IMPORT.md) before sharing, publishing or adding fixtures to Git. Imported data cannot be sent by these APIs. Normal replay validation still rejects manufacturer commands.

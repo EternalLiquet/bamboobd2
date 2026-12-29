@@ -1,0 +1,6 @@
+Oil history search | 2 samples | configured 681/689
+Reported history: oil date and km advanced. Both inspection records stayed unchanged.
+Non-overlapping mileage/date combinations: 1
+km | 22/D111 | offset 4 | 3 bytes BE x1 km | response lines 8,20
+date | 22/D112 | offset 3 | YMD binary (2000) | response lines 10,18
+Hypotheses only. No verified module, field definition or reset.
