@@ -48,6 +48,7 @@ import io.github.eternalliquet.bamboobd2.core.storage.SessionStore
 import io.github.eternalliquet.bamboobd2.core.storage.StoredSession
 import java.io.File
 import io.github.eternalliquet.bamboobd2.core.experiment.IdentificationExperiment
+import io.github.eternalliquet.bamboobd2.core.experiment.IdentificationPlan
 import io.github.eternalliquet.bamboobd2.core.experiment.ExperimentResult
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
@@ -98,6 +99,9 @@ sealed interface LiveState {
 }
 
 data class ExperimentUiState(
+    val plan: IdentificationPlan = IdentificationPlan.BOTH,
+    val captureId: String? = null,
+    val startedAtUtc: String = "",
     val busy: Boolean = false,
     val phase: String = "Choose your paired scanner",
     val result: ExperimentResult? = null,
@@ -482,8 +486,6 @@ class AppViewModel @JvmOverloads constructor(
     private val _experimentReuseRequired = MutableStateFlow(experimentPreferences.getBoolean("power-cycle-required", false))
     val experimentReuseRequired: StateFlow<Boolean> = _experimentReuseRequired.asStateFlow()
     private var pendingExperimentExport: String? = null
-    private var experimentId = "not-started"
-    private var experimentStartedUtc = ""
     private var experimentJob: Job? = null
     private var experimentTransport: io.github.eternalliquet.bamboobd2.app.bluetooth.BluetoothClassicTransport? = null
 
@@ -504,22 +506,24 @@ class AppViewModel @JvmOverloads constructor(
      * All start gates run on the main dispatcher; busy stays set until the socket is closed.
      * The experiment closes the shared connection and opens its own, unchanged from #64.
      */
-    fun startExperiment(reviewed: Boolean): Boolean {
+    fun startExperiment(reviewed: Boolean, plan: IdentificationPlan = IdentificationPlan.BOTH): Boolean {
         val adapter = experimentAdapter() ?: return false
         val device = adapter.device()
         if (!reviewed || experimentReuseRequired.value || _experiment.value.busy || listOf(benchJob, liveJob, recordingJob).any { it != null && !it.isCompleted } ||
             session.value is SessionState.Running || liveResultPending() || _recordingPending.value) return false
         if (!vehicle.releaseForOtherTool()) return false
+        val attempt = ExperimentUiState(
+            plan = plan, captureId = java.util.UUID.randomUUID().toString(), startedAtUtc = java.time.Instant.now().toString(),
+        )
         // Persist before opening the socket. A killed process cannot accidentally reuse experimental adapter settings.
         if (!experimentPreferences.edit().putBoolean("power-cycle-required", true).commit()) {
-            _experiment.value = ExperimentUiState(phase = "Could not save the adapter reuse guard. No connection attempted.")
+            _experiment.value = attempt.copy(phase = "Could not save the adapter reuse guard. No connection attempted.")
             return false
         }
         _experimentReuseRequired.value = true
-        experimentId = java.util.UUID.randomUUID().toString()
-        experimentStartedUtc = java.time.Instant.now().toString()
-        _experiment.value = ExperimentUiState(busy = true, phase = "Connecting to scanner…")
+        _experiment.value = attempt.copy(busy = true, phase = "Connecting to scanner…")
         val log = diagnostics.startSession("experiment", device.name)
+        log.operationStart("cayenne-part-number-experiment", plan.id)
         log.app("connect_start")
         experimentJob = viewModelScope.launch {
             try {
@@ -538,9 +542,8 @@ class AppViewModel @JvmOverloads constructor(
                     val transport = (connection as ClassicConnection.Connected).transport
                     experimentTransport = transport
                     log.app("connected")
-                    log.operationStart("cayenne-part-number-experiment", IdentificationExperiment.PLAN_ID)
                     _experiment.update { it.copy(phase = "Connected. Checking startup stream, then sending ATPC.") }
-                    IdentificationExperiment.runLive(transport, onUpdate = { result ->
+                    IdentificationExperiment.runLive(transport, plan = plan, onUpdate = { result ->
                         _experiment.update { it.copy(result = result, phase = result.explanation) }
                     }).also { result -> _experiment.update { it.copy(result = result, phase = result.explanation) } }
                 }
@@ -555,13 +558,14 @@ class AppViewModel @JvmOverloads constructor(
             } finally {
                 experimentTransport?.close()
                 experimentTransport = null
-                _experiment.value.result?.let { log.operationEnd("cayenne-part-number-experiment", it.outcome.name, it.explanation) }
-                log.interpretation("experiment", _experiment.value.phase)
+                val finished = _experiment.value
+                log.operationEnd("cayenne-part-number-experiment", finished.result?.outcome?.name ?: "NOT_STARTED", finished.phase)
+                log.interpretation("experiment", finished.phase)
                 log.end("experiment finished")
                 // Every attempted write is published before transport.write. If none was
                 // attempted, this run could not have changed adapter settings. Keep the
                 // pre-connect persisted guard for process death or uncertain writes.
-                if (_experiment.value.result?.recording?.steps.isNullOrEmpty() &&
+                if (finished.result?.recording?.steps.isNullOrEmpty() &&
                     experimentPreferences.edit().putBoolean("power-cycle-required", false).commit()) {
                     _experimentReuseRequired.value = false
                 }
@@ -571,7 +575,7 @@ class AppViewModel @JvmOverloads constructor(
                     try {
                         val dir = File(getApplication<Application>().filesDir, "identification")
                         check(dir.mkdirs() || dir.isDirectory)
-                        File(dir, "$experimentId.json").writeText(report)
+                        File(dir, "${attempt.captureId}.json").writeText(report)
                         val target = File(dir, "latest-report.json")
                         val temp = File(dir, "latest-report.tmp")
                         temp.writeText(report)
@@ -623,13 +627,14 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun experimentReport(): String = JSONObject().apply {
-        put("plan", IdentificationExperiment.PLAN_ID)
-        put("captureId", experimentId)
-        put("startedAtUtc", experimentStartedUtc)
+        val attempt = _experiment.value
+        put("plan", attempt.plan.id)
+        put("captureId", attempt.captureId ?: "not-started")
+        put("startedAtUtc", attempt.startedAtUtc)
         put("appVersion", appVersion())
         put("transport", "Bluetooth Classic RFCOMM")
-        put("connectionStatus", _experiment.value.phase)
-        val result = _experiment.value.result
+        put("connectionStatus", attempt.phase)
+        val result = attempt.result
         if (result != null) put("experiment", JSONObject(result.privateReport()))
         else {
             put("outcome", "NOT_STARTED")

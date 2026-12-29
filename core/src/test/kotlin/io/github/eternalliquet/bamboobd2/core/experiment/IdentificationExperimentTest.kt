@@ -43,6 +43,88 @@ class IdentificationExperimentTest {
     private val first = "793 10 0E 62 F1 87 54 45 53\r"
     private val rest = "793 21 54 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r>"
 
+    private val bOnlyWrites = listOf(
+        "ATPC", "ATD", "ATM0", "ATI", "ATE0", "ATL0", "ATS1", "ATH1", "ATD0",
+        "ATR1", "ATAT0", "ATST7D", "ATTP6", "ATCAF0", "ATCFC0", "ATCEA", "ATAL",
+        "ATSH714", "ATCRA77E", "ATFCSH714", "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATBI",
+        "0322F18700000000",
+    )
+    private val firstB = first.replace("793", "77E")
+    private val restB = rest.replace("793", "77E")
+
+    @Test fun bOnlyPreviewRehearsalAndLiveEntryUseTheSameSingleReadWithoutARouteChange() = runTest {
+        val plan = IdentificationPlan.B_ONLY
+        assertEquals("single-endpoint-b-f187-adapter-flow-control-v7", plan.id)
+        assertEquals(bOnlyWrites, IdentificationExperiment.commandsFor(plan))
+        for (command in listOf("ATSH714", "ATCRA77E", "ATFCSH714", "0322F18700000000"))
+            assertTrue(RequestPolicy.evaluate(command) is PolicyDecision.Rejected)
+        val preview = IdentificationExperiment.preview(plan)
+        assertTrue(preview.contains(plan.id))
+        assertTrue(preview.contains("714 -> 77E"))
+        assertTrue(preview.contains("At most one F187 request"))
+        assertFalse(listOf("729", "793", "Wait at least").any { it in preview })
+        assertEquals(bOnlyWrites.mapIndexed { index, command -> "${index + 1}. $command\\r" },
+            preview.lines().filter { it.endsWith("\\r") })
+
+        val rehearsal = IdentificationExperiment.rehearse(plan)
+        assertEquals(ExperimentOutcome.OBSERVED, rehearsal.outcome)
+        assertEquals("SYNTHETIC", rehearsal.recording.provenance)
+        assertEquals(plan.id, rehearsal.recording.id)
+        assertEquals(bOnlyWrites, rehearsal.recording.steps.map { it.request })
+        val script = ExperimentScript(firstB + restB, split = true, echo = true)
+        val transport = ExperimentLiveSentinel(script, listOf(">"))
+        val result = IdentificationExperiment.runLive(transport, testScheduler.timeSource, plan = plan) {
+            assertEquals(plan.id, it.recording.id)
+        }
+        assertEquals(ExperimentOutcome.OBSERVED, result.outcome)
+        assertEquals("RAW_CAPTURE", result.recording.provenance)
+        assertTrue(result.explanation.contains("B (714 -> 77E)"))
+        assertTrue(result.explanation.contains("TEST1234567"))
+        assertEquals(bOnlyWrites, script.writes)
+        assertTrue(result.requiresAdapterPowerCycle)
+        assertEquals(0L, testScheduler.currentTime)
+    }
+
+    @Test fun bOnlyStopsAtFailedSetupOrAnInvalidReplyAndNeverRetries() = runTest {
+        val plan = IdentificationPlan.B_ONLY
+        for (reject in listOf("ATPC", "ATCRA77E", "ATFCSH714", "ATCFC1", "ATBI")) {
+            val script = ExperimentScript(reject = reject)
+            val result = IdentificationExperiment.run(script, testScheduler.timeSource, plan)
+            assertEquals(ExperimentOutcome.STOPPED, result.outcome)
+            assertEquals(bOnlyWrites.takeWhile { it != reject } + reject, script.writes)
+        }
+        for (reply in listOf(first + rest, firstB + rest, firstB + ">", firstB + "NO DATA\r>",
+            firstB + "77E 22 38\r>", "77E 03 7F 22 33\r>", "\r".repeat(257), "x".repeat(65_537))) {
+            val script = ExperimentScript(reply)
+            val result = IdentificationExperiment.run(script, testScheduler.timeSource, plan)
+            assertEquals(ExperimentOutcome.STOPPED, result.outcome)
+            assertEquals(bOnlyWrites, script.writes)
+            if (reply.startsWith(firstB)) assertTrue(result.summary.contains("6/14"))
+        }
+    }
+
+    @Test fun bOnlyRetainsDeadlinesAndCancellationWithoutFollowUp() = runTest {
+        val plan = IdentificationPlan.B_ONLY
+        for ((reply, deadline) in listOf(firstB to 2000L, "77E 03 7F 22 78\r" to 5000L)) {
+            val start = testScheduler.currentTime
+            val script = ExperimentScript(reply, stallAfter = true)
+            val result = IdentificationExperiment.run(script, testScheduler.timeSource, plan)
+            assertEquals(ExperimentOutcome.STOPPED, result.outcome)
+            assertEquals(deadline, testScheduler.currentTime - start)
+            assertEquals(bOnlyWrites, script.writes)
+        }
+        val script = ExperimentScript(firstB, stallAfter = true)
+        val transport = ExperimentLiveSentinel(script, listOf(">"))
+        var last: ExperimentResult? = null
+        val job = launch { IdentificationExperiment.runLive(transport, testScheduler.timeSource, plan) { last = it } }
+        testScheduler.runCurrent()
+        job.cancelAndJoin()
+        assertEquals(ExperimentOutcome.CANCELLED, last!!.outcome)
+        assertEquals(plan.id, last!!.recording.id)
+        assertTrue(last!!.requiresAdapterPowerCycle)
+        assertEquals(bOnlyWrites, script.writes)
+    }
+
     @Test fun completeReplyInOneExchangeEvenAfterPendingOrSplitBetweenBytes() = runTest {
         for (prefix in listOf("", "793 03 7F 22 78 00 00 00 00\r")) {
             val t = ExperimentScript(prefix + first + rest, split = prefix.isNotEmpty())
@@ -101,6 +183,7 @@ class IdentificationExperimentTest {
         val correction = requireNotNull(IdentificationExperiment.previousReportNote(report))
         val review = requireNotNull(IdentificationHistory.analyze(report))
         assertEquals(5, review.planVersion)
+        assertEquals(old, review.planId)
         assertTrue(review.synthetic)
         assertEquals(correction, review.note)
         assertTrue(review.routes.isEmpty())
@@ -224,8 +307,8 @@ class IdentificationExperimentTest {
         assertEquals(60000L, testScheduler.currentTime)
     }
     @Test fun liveAndReplayRefusedBeforeAnyWrite() = runTest {
-        for (t in listOf(ExperimentLiveSentinel(), ExperimentReplaySentinel())) {
-            try { IdentificationExperiment.run(t); fail("must reject") } catch (_: IllegalArgumentException) { }
+        for (plan in IdentificationPlan.entries) for (t in listOf(ExperimentLiveSentinel(), ExperimentReplaySentinel())) {
+            try { IdentificationExperiment.run(t, plan = plan); fail("must reject") } catch (_: IllegalArgumentException) { }
             assertEquals(0, if (t is ExperimentLiveSentinel) t.writes else (t as ExperimentReplaySentinel).writes)
         }
     }
@@ -260,19 +343,48 @@ class IdentificationExperimentTest {
         assertTrue(result.recording.steps.isEmpty())
     }
 
-    @Test fun liveUnsettledStartupNeverWritesAndRetainsEvidence() = runTest {
-        for (initial in listOf(listOf("OK>"), listOf(">junk"), listOf("unfinished"))) {
-            val transport = ExperimentLiveSentinel(ExperimentScript(), initial, stall = true)
-            val result = IdentificationExperiment.runLive(transport, testScheduler.timeSource)
+    @Test fun historyPreservesSelectedPlanWhenPreflightExceedsLineLimit() = runTest {
+        val noise = listOf("\r".repeat(256), "\r")
+        for (plan in IdentificationPlan.entries) {
+            val transport = ExperimentLiveSentinel(ExperimentScript(), noise, stall = true)
+            val result = IdentificationExperiment.runLive(transport, testScheduler.timeSource, plan)
             assertEquals(ExperimentOutcome.STOPPED, result.outcome)
             assertEquals(0, transport.writes)
-            assertTrue(result.recording.steps.isEmpty())
-            assertEquals(initial, result.preflightChunks.map { it.text })
+            assertEquals(noise, result.preflightChunks.map { it.text })
+            fun review(r: ExperimentResult) = IdentificationHistory.analyze(
+                """{"plan":"${plan.id}","experiment":""" + r.privateReport() + "}"
+            )
+            val history = requireNotNull(review(result))
+            assertEquals(plan.id, history.planId)
+            assertEquals(if (plan == IdentificationPlan.B_ONLY) listOf("B") else listOf("A", "B"),
+                history.routes.map { it.route })
+            assertTrue(history.routes.all { it.result == "Not attempted" && it.byteCount == null })
+            assertTrue(history.note.orEmpty().contains("line limit"))
+            assertNull(review(result.copy(outcome = ExperimentOutcome.OBSERVED)))
+            assertNull(review(result.copy(requestAtMillis = listOf(0L))))
+            val later = IdentificationExperiment.rehearse(plan)
+            assertNull(review(later.copy(preflightChunks = result.preflightChunks, outcome = ExperimentOutcome.STOPPED)))
+        }
+    }
+
+    @Test fun liveUnsettledStartupNeverWritesAndRetainsEvidence() = runTest {
+        for (plan in IdentificationPlan.entries) {
+            for (initial in listOf(listOf("OK>"), listOf(">junk"), listOf("unfinished"))) {
+                val transport = ExperimentLiveSentinel(ExperimentScript(), initial, stall = true)
+                val result = IdentificationExperiment.runLive(transport, testScheduler.timeSource, plan) {
+                    assertEquals(plan.id, it.recording.id)
+                }
+                assertEquals(ExperimentOutcome.STOPPED, result.outcome)
+                assertEquals(0, transport.writes)
+                assertTrue(result.recording.steps.isEmpty())
+                assertFalse(result.requiresAdapterPowerCycle)
+                assertEquals(initial, result.preflightChunks.map { it.text })
+            }
         }
     }
     @Test fun liveRefusesFakeAndReplayAndCancelsPassiveWaitWithoutWrite() = runTest {
-        for (transport in listOf(ExperimentScript(), ExperimentReplaySentinel())) {
-            try { IdentificationExperiment.runLive(transport); fail("must reject non-live") }
+        for (plan in IdentificationPlan.entries) for (transport in listOf(ExperimentScript(), ExperimentReplaySentinel())) {
+            try { IdentificationExperiment.runLive(transport, plan = plan); fail("must reject non-live") }
             catch (_: IllegalArgumentException) { }
         }
         val transport = ExperimentLiveSentinel(ExperimentScript(), stall = true)
@@ -307,7 +419,7 @@ class IdentificationExperimentTest {
 }
 
 private class ExperimentScript(
-    private val replyA: String = "793 10 0E 62 F1 87 54 45 53\r793 21 54 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r>",
+    private val firstReply: String = "793 10 0E 62 F1 87 54 45 53\r793 21 54 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r>",
     private val delayedEnd: String? = null,
     private val reject: String? = null,
     private val setupReply: String = "OK\r>",
@@ -330,7 +442,7 @@ private class ExperimentScript(
             request.text == reject -> "?\r>"
             request.text == "ATI" -> "ELM327 simulated\r>"
             request.kind == Request.Kind.ADAPTER -> setupReply
-            reads++ == 0 -> replyA
+            reads++ == 0 -> firstReply
             else -> "77E 10 0E 62 F1 87 54 45 53\r77E 21 54 31 32 33 34 35 36\r77E 22 38 00 00 00 00 00 00\r>"
         }
         val text = (if (echo) request.text + "\r\n" else "") + body

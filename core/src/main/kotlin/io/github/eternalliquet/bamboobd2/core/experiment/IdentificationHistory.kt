@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 
 /** No connection identity is carried over from a previous attempt. */
 data class IdentificationReview(
+    val planId: String,
     val planVersion: Int,
     val synthetic: Boolean,
     val outcome: String,
@@ -62,15 +63,12 @@ object IdentificationHistory {
         } catch (_: IllegalArgumentException) {
             return null
         }
-        val version = when (data.plan) {
-            IdentificationExperiment.PLAN_ID -> 6
-            V5 -> 5
-            else -> return null
-        }
-        val routes = listOf("A" to "793", "B" to "77E")
+        val plan = IdentificationPlan.entries.singleOrNull { it.id == data.plan }
+        val version = plan?.version ?: if (data.plan == V5) 5 else return null
         val run = data.experiment ?: return if (data.outcome == "NOT_STARTED" && data.vehicleRequestsAttempted == 0) {
-            IdentificationReview(version, false, "No vehicle requests attempted", routes.map { (name, id) ->
-                RouteEvidence(name, id, "No setup recorded", "Not attempted")
+            val routes = plan?.routes ?: IdentificationPlan.BOTH.routes // v5 also listed both routes.
+            IdentificationReview(data.plan, version, false, "No vehicle requests attempted", routes.map { route ->
+                RouteEvidence(route.name, route.responder, "No setup recorded", "Not attempted")
             }, null)
         } else null
         val script = run.recording
@@ -89,13 +87,13 @@ object IdentificationHistory {
         val steps = script.steps
         if (steps.size > 64 || run.preflightChunks.size + steps.sumOf { it.chunks.size } > 65_536 ||
             run.preflightChunks.sumOf { it.text.length } + steps.sumOf { it.request.length + 1 + it.chunks.sumOf { chunk -> chunk.text.length } } > 65_536) return null
-        if (version == 5) {
+        if (plan == null) { // Legacy v5 manual continuation is never executable.
             val note = IdentificationExperiment.previousReportNote(report)
-            return IdentificationReview(5, synthetic, outcome, emptyList(), note
+            return IdentificationReview(data.plan, version, synthetic, outcome, emptyList(), note
                 ?: "Legacy manual continuation. This report cannot establish automatic scanner support.")
         }
-        val plan = IdentificationExperiment.commands
-        if (steps.map { it.request } != plan.take(steps.size) || steps.any { it.disconnectAfterMillis != null }) return null
+        val commands = IdentificationExperiment.commandsFor(plan)
+        if (steps.map { it.request } != commands.take(steps.size) || steps.any { it.disconnectAfterMillis != null }) return null
         val times = run.requestAtMillis
         if (times.size != steps.size || times.any { it !in 0L..60_000L } || times.zipWithNext().any { it.first > it.second }) return null
 
@@ -103,16 +101,20 @@ object IdentificationHistory {
         try {
             run.preflightChunks.forEach { chunk -> chunk.text.forEach { lines.isBoundary(it) } }
         } catch (_: IdentificationExperiment.ExperimentStop) {
-            return null
+            // Startup retains a chunk before checking its lines. A stop here permits no later writes.
+            if (run.outcome != ExperimentOutcome.STOPPED || steps.isNotEmpty()) return null
+            return IdentificationReview(data.plan, version, synthetic, outcome, plan.routes.map { route ->
+                RouteEvidence(route.name, route.responder, "Setup not attempted", "Not attempted")
+            }, "Startup exceeded the line limit before any command was attempted.")
         }
         val evidence = mutableListOf<RouteEvidence>()
         var index = 0
         var stopped = false
-        for ((name, responder) in routes) {
+        for (route in plan.routes) {
             var setup = "Setup not attempted"
             if (!stopped && index < steps.size) {
-                while (plan[index] != IdentificationExperiment.RAW_REQUEST) {
-                    val command = plan[index]
+                while (commands[index] != IdentificationExperiment.RAW_REQUEST) {
+                    val command = commands[index]
                     val step = steps.getOrNull(index) ?: break
                     val ack = inspect(step, null, lines) ?: return null
                     index++
@@ -123,16 +125,16 @@ object IdentificationHistory {
                     }
                     setup = "Setup stopped after $command"
                 }
-                if (!stopped && plan[index] == IdentificationExperiment.RAW_REQUEST) {
+                if (!stopped && commands[index] == IdentificationExperiment.RAW_REQUEST) {
                     setup = "Scanner setup acknowledged"
                 }
             }
             if (stopped || index == steps.size) {
-                evidence += RouteEvidence(name, responder, setup, "Not attempted")
+                evidence += RouteEvidence(route.name, route.responder, setup, "Not attempted")
                 continue
             }
             val read = steps[index++]
-            val reply = inspect(read, responder, lines) ?: return null
+            val reply = inspect(read, route.responder, lines) ?: return null
             stopped = !reply.settled
             val complete = reply.payload.takeIf { reply.settled && it.size == 14 }
             val part = complete?.drop(3)?.takeIf { bytes -> bytes.all { it in 32..126 } }
@@ -142,10 +144,10 @@ object IdentificationHistory {
                 complete != null -> "Complete transfer. No readable part-number text."
                 else -> reply.message
             }
-            evidence += RouteEvidence(name, responder, setup, message, reply.payload, read.chunks.lastOrNull()?.atMillis, part)
+            evidence += RouteEvidence(route.name, route.responder, setup, message, reply.payload, read.chunks.lastOrNull()?.atMillis, part)
         }
         if (index != steps.size) return null // Commands after a terminal failure are outside this plan.
-        return IdentificationReview(6, synthetic, outcome, evidence,
+        return IdentificationReview(data.plan, version, synthetic, outcome, evidence,
             "Setup replies show what the scanner accepted. Only the received bytes show how much arrived. Neither identifies the module or verifies a service function.")
     }
 

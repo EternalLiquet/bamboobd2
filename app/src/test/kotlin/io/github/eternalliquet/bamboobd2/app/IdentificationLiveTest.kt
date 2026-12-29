@@ -7,12 +7,16 @@ import io.github.eternalliquet.bamboobd2.app.connection.Blocker
 import io.github.eternalliquet.bamboobd2.app.connection.ConnectionState
 import io.github.eternalliquet.bamboobd2.core.manufacturer.porsche.Porsche
 import io.github.eternalliquet.bamboobd2.core.experiment.ExperimentOutcome
+import io.github.eternalliquet.bamboobd2.core.experiment.IdentificationHistory
+import io.github.eternalliquet.bamboobd2.core.experiment.IdentificationPlan
 import io.github.eternalliquet.bamboobd2.core.storage.FileSessionStore
 import java.io.*
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.Before
@@ -127,6 +131,42 @@ class IdentificationLiveTest {
         assertTrue(model.experimentReuseRequired.value)
         assertTrue(p.socket.closed.await(1, TimeUnit.SECONDS))
     }
+    @Test fun bOnlyNeedsReviewAndCurrent92AAndUsesOneFixedReadOnItsOwnSocket() {
+        val p = Platform(Socket(multiFrame = true))
+        val model = vm(p)
+        val plan = IdentificationPlan.B_ONLY
+        val car = ScriptedElmSocket(TestCars.cayenne).also { p.queue.add(it) }
+        model.connectForTest()
+        assertFalse(model.startExperiment(reviewed = true, plan = plan))
+        model.confirmProfile(Porsche.CAYENNE_92A.id)
+        assertFalse(model.startExperiment(reviewed = false, plan = plan))
+        assertFalse(car.isClosed)
+        assertEquals(1, p.opens)
+        assertTrue(model.startExperiment(reviewed = true, plan = plan))
+        assertTrue(car.isClosed)
+        assertEquals(TestCars.IDENTIFY_WITH_VIN, car.writes())
+        until { !model.experiment.value.busy }
+        assertEquals(2, p.opens)
+        assertEquals(listOf(
+            "ATPC", "ATD", "ATM0", "ATI", "ATE0", "ATL0", "ATS1", "ATH1", "ATD0", "ATR1", "ATAT0",
+            "ATST7D", "ATTP6", "ATCAF0", "ATCFC0", "ATCEA", "ATAL", "ATSH714", "ATCRA77E", "ATFCSH714",
+            "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATBI", "0322F18700000000",
+        ), p.socket.writes())
+        assertTrue(p.socket.closed.await(1, TimeUnit.SECONDS))
+        assertEquals(plan, model.experiment.value.plan)
+        assertEquals(ExperimentOutcome.OBSERVED, model.experiment.value.result!!.outcome)
+        assertEquals(plan.id, model.experiment.value.result!!.recording.id)
+        val report = requireNotNull(runBlocking { model.savedExperimentReport() })
+        assertEquals(plan.id, JSONObject(report).getString("plan"))
+        val review = requireNotNull(IdentificationHistory.analyze(report))
+        assertEquals(7, review.planVersion)
+        assertEquals("B", review.routes.single().route)
+        assertEquals("TEST1234567", review.routes.single().partNumber)
+        assertTrue(vm(p).experimentReuseRequired.value)
+        assertFalse(model.connectVehicle())
+        assertEquals(2, p.opens)
+    }
+
     @Test fun noInitialPromptStillCompletesFixedReads() {
         val p = Platform(Socket(prompt = false)); val vm = vm(p)
         allow(vm, p)
@@ -143,7 +183,7 @@ class IdentificationLiveTest {
         allow(vm, p)
         assertFalse(vm.startExperiment(reviewed = false))
         assertEquals(1, p.opens)
-        assertTrue(vm.startExperiment(reviewed = true))
+        assertTrue(vm.startExperiment(reviewed = true, plan = IdentificationPlan.B_ONLY))
         until("experiment socket connect entered") { p.socket.entered.count == 0L }
         vm.startBench(device)
         assertFalse(vm.startLive())
@@ -153,6 +193,8 @@ class IdentificationLiveTest {
         assertEquals(2, p.opens)
         vm.onAppBackgrounded()
         until("background cancellation completed: ${vm.experiment.value.phase}") { !vm.experiment.value.busy }
+        assertEquals(IdentificationPlan.B_ONLY.id, JSONObject(vm.experimentReport()).getString("plan"))
+        assertFalse(vm.experimentReuseRequired.value)
         assertTrue(p.socket.closed.await(1, TimeUnit.SECONDS))
         assertTrue(p.socket.writes().isEmpty())
         assertEquals(2, p.opens)

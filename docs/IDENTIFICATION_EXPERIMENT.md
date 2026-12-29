@@ -1,6 +1,15 @@
 # Cayenne part-number experiment
 
-Plan `two-endpoint-f187-adapter-flow-control-v6` · 2014 Cayenne S (958) · [#74](https://github.com/EternalLiquet/bamboobd2/issues/74)
+2014 Cayenne S (958) · [#74](https://github.com/EternalLiquet/bamboobd2/issues/74) · [#82](https://github.com/EternalLiquet/bamboobd2/issues/82)
+
+The operator chooses one fixed plan before confirming. The default two-route plan remains available. Changing the selection clears confirmation. Neither plan runs from a saved report, at startup or as a fallback.
+
+| Selection | Private report ID | Target order | Maximum host vehicle requests |
+| --- | --- | --- | --- |
+| Both | `two-endpoint-f187-adapter-flow-control-v6` | A, then B only if A permits progress | 2 |
+| B only | `single-endpoint-b-f187-adapter-flow-control-v7` | B alone | 1 |
+
+The B-only plan narrows the existing experiment to the [stronger research lead](IDENTIFICATION_HISTORY.md#why-offer-route-b-alone). No route is assigned to a physical module.
 
 ## What changed
 
@@ -10,10 +19,10 @@ The ECU may have stopped waiting. Adapter behavior, routing and receive filterin
 
 | Route | Request and FC header | Reply filter | Evidence |
 | --- | --- | --- | --- |
-| A | `729` | `793` | Partial positive reply. Physical module unknown. |
-| B | `714` | `77E` | Partial positive reply. The cluster hypothesis comes from a Golf comparison and is unverified on the Cayenne. |
+| A | `729` | `793` | Partial positive reply. A clock is one unverified alternative. |
+| B | `714` | `77E` | Partial positive reply. Related Porsche evidence supports a cluster hypothesis only. |
 
-The [historical route source](https://github.com/dspl1236/PCM-Forge/blob/main/research/SERVICE_RESET_RESEARCH.md) was inspected at blob `989a3871a4df2307b492d9d29416f791499c4a2f`. The cited `7P5919204H` part is an analog clock. Neither that reference nor matching part numbers would establish module identity, a maintenance read or a service reset.
+The [historical route source](https://github.com/dspl1236/PCM-Forge/blob/main/research/SERVICE_RESET_RESEARCH.md) was inspected at blob `989a3871a4df2307b492d9d29416f791499c4a2f`. An [independent parts listing](https://www.laglobalparts.com/Catalog/Details/34574?categoryID=773&product=2011-2018-Porsche-Cayenne-Stopwatch-Clock-Watch-7P5919204H-OEM-A1) identifies the cited `7P5919204H` as a dashboard clock. Neither that reference nor matching part numbers would establish module identity, a maintenance read or a service reset.
 
 ## Exact review contract
 
@@ -41,6 +50,8 @@ ATCEA
 ATAL
 ```
 
+For **B only**, run the shared setup, then the B column starting at **Set header**. Omit A and the transition row entirely. That gives 17 shared setup commands, seven B configuration commands and one read at most. For **Both**, use A and then the B transition and configuration if allowed.
+
 | Step | A | B |
 | --- | --- | --- |
 | Before changing routes | Shared setup above | Wait at least 1 second after A finishes, then `ATCFC0`, `ATPC`, `ATCAF0`, `ATCEA`, `ATAL` |
@@ -49,7 +60,7 @@ ATAL
 | Enable automatic flow control and bypass protocol validation | `ATCFC1`, `ATBI` | `ATCFC1`, `ATBI` |
 | Read F187 once | `0322F18700000000` | `0322F18700000000` |
 
-**Traffic limit.** The host sends at most two vehicle requests, down from four attempts under v5. It never writes a manual continuation. The adapter can generate a `30 02 0A` flow-control response (continue, block size two, 10 ms minimum separation, adapter padding) for **every accepted first frame**, even before the host checks its service, identifier or length. One such response is expected for each normal 14-byte transfer. Repeated or unexpected first frames could elicit more. The host cannot count or cap those transmissions or controller retransmissions. Closing the socket cannot recall a response.
+**Traffic limit.** The host sends at most one vehicle request on B only, or two on Both. It never writes a manual continuation. The adapter can generate a `30 02 0A` flow-control response (continue, block size two, 10 ms minimum separation, adapter padding) for **every accepted first frame**, even before the host checks its service, identifier or length. One such response is expected for each normal 14-byte transfer. Repeated or unexpected first frames could elicit more. The host cannot count or cap those transmissions or controller retransmissions. Closing the socket cannot recall a response.
 
 **Protocol basis.** [Elm Electronics ELM327DSL](https://elmelectronics.com/wp-content/uploads/2020/05/ELM327DSL.pdf), pp. 14–15, 18 and 62–63, documents independent formatting and flow control, mode 1 header and data configuration, and the response to every first frame. See [Linux ISO-TP](https://docs.kernel.org/networking/iso15765-2.html) for block size and separation. [Veepeak](https://veepeak.com/products/obdcheck-ble) advertises v1.4 compatibility. Its actual implementation of this combination remains unknown, even if the setup returns `OK`. A firmware string alone cannot verify those features.
 
@@ -57,12 +68,12 @@ ATAL
 
 - Use the expected responder only. A matching first frame must have eight CAN data bytes, announce exactly 14 payload bytes and start with `62 F1 87`. Retain the first six bytes, then seven from `21` and the last byte from `22`. Ignore only final padding. Require the prompt. Reject missing, conflicting, extra, out-of-order, unsolicited or truncated frames. Stop on incomplete transfer and preserve the received count. A positive single-frame response stops the run as an unexpected short reply. Only a full 14-byte transfer can show a part number.
 - Keep the two-second exchange deadline including the write. A matching response-pending negative can extend the deadline to five seconds from the original request. Repeated pending messages cannot restart it. Keep the 60-second overall limit, 10-second connection bound, 64 KiB transcript and 256 received lines.
-- An initial `NO DATA`, coherent negative 11 or 31, or pending-only reply ending at a prompt can permit route B. A first frame followed by silence, a prompt or `NO DATA` without the remaining bytes stops the run. Reject other denials or mismatched services. Never retry, probe another identifier, start a diagnostic session, request security access or send cleanup on cancellation.
+- An initial `NO DATA`, coherent negative 11 or 31, or pending-only reply ending at a prompt can permit route B after A in the two-route plan. There is never another target after B. A first frame followed by silence, a prompt or `NO DATA` without the remaining bytes stops the run. Reject other denials or mismatched services. Never retry, probe another identifier, start a diagnostic session, request security access or send cleanup on cancellation.
 - Keep host request times, received chunks and the plan identifier in private reports. Any adapter-generated response is inferred. Synthetic runs exercise the parser and socket lifecycle only. Successful multipart delivery through the actual Veepeak still requires an owner capture.
 
 ## Saved evidence
 
-[Identification history](IDENTIFICATION_HISTORY.md) reviews previous attempts offline. The separate 981 evidence makes route B worth investigating but does not identify a 92A cluster.
+[Identification history](IDENTIFICATION_HISTORY.md) reviews previous attempts offline. A v7 report includes B alone. The omitted A is neither a negative reply nor a failed attempt. The same strict response checks apply to both plans.
 
 ## Operation and recovery
 
