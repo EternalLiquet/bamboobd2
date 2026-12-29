@@ -2,7 +2,7 @@ package io.github.eternalliquet.bamboobd2.core.offline
 
 /** Searches existing, assembled read replies. No result is a service definition or an executable request. */
 internal object OilHistoryLocator {
-    private class Fit(val key: String, val offset: Int, val width: Int, val format: String, val lines: List<Int>) {
+    private class Fit(val key: String, val offset: Int, val width: Int, val format: String, val lines: List<String>) {
         fun separate(other: Fit) = key != other.key || offset + width <= other.offset || other.offset + other.width <= offset
         fun describe() = "$key | offset $offset | $format | response lines ${lines.joinToString(",")}"
     }
@@ -16,7 +16,7 @@ internal object OilHistoryLocator {
         for ((key, first) in samples.first().reads.toSortedMap()) {
             val replies = samples.mapNotNull { it.reads[key] }
             if (replies.size != samples.size || replies.any { it.bytes.size != first.bytes.size }) continue
-            val lines = replies.map { it.line }
+            val lines = replies.map { it.lines }
             for ((label, bytes) in encodings.first()) {
                 val target = if (label.endsWith(" km")) mileage else dates
                 val patterns = encodings.mapNotNull { it[label] }
@@ -33,7 +33,8 @@ internal object OilHistoryLocator {
         }
         val count = mileage.sumOf { km -> dates.count(km::separate) }
         return buildString {
-            appendLine("Oil history search | ${samples.size} samples | configured ${trace.route}")
+            val noun = if (samples.size == 1) "sample" else "samples"
+            appendLine("Oil history search | ${samples.size} $noun | configured ${trace.route}")
             appendLine("Reported history: ${changes(samples)}")
             appendLine("Non-overlapping mileage/date combinations: $count")
             if (count == 0) {
