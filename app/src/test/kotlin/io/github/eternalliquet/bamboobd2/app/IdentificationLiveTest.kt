@@ -168,6 +168,55 @@ class IdentificationLiveTest {
         assertEquals(2, p.opens)
     }
 
+    @Test fun offlinePlanCannotOpenASocketAndHostPlanOnlyContinuesThePartNumberRead() {
+        val p = Platform(Socket())
+        val model = vm(p)
+        val car = allow(model, p)
+        val plan = IdentificationPlan.B_HOST
+        assertFalse(model.startExperiment(reviewed = true, plan = IdentificationPlan.CLUSTER_READ))
+        assertFalse(model.startExperiment(reviewed = false, plan = plan))
+        assertFalse(car.isClosed)
+        assertFalse(model.experimentReuseRequired.value)
+        assertNull(model.experiment.value.captureId)
+        assertEquals(1, p.opens)
+
+        val host = ScriptedElmSocket { command ->
+            when {
+                command == "ATI" -> "ELM327 v1.5\r>"
+                command.startsWith("AT") -> "OK\r>"
+                command == "0322F18700000000" -> "77E 10 0E 62 F1 87 54 45 53\r>"
+                command == "30020A0000000000" -> "77E 21 54 31 32 33 34 35 36\r77E 22 37 00 00 00 00 00 00\r>"
+                else -> null
+            }
+        }
+        p.queue.add(host)
+        assertTrue(model.startExperiment(reviewed = true, plan = plan))
+        until { !model.experiment.value.busy }
+        assertEquals(2, p.opens)
+        assertTrue(car.isClosed && host.isClosed)
+        assertEquals(TestCars.IDENTIFY_WITH_VIN, car.writes())
+        val writes = host.writes().split('\r').filter { it.isNotEmpty() }
+        assertTrue(writes.containsAll(listOf("ATST19", "ATCFC0", "ATSH714", "ATCRA77E")))
+        assertFalse("ATCFC1" in writes)
+        assertEquals(listOf("0322F18700000000", "30020A0000000000"), writes.filterNot { it.startsWith("AT") })
+        assertTrue(model.experimentReuseRequired.value)
+        assertEquals(ExperimentOutcome.OBSERVED, model.experiment.value.result!!.outcome)
+        val saved = requireNotNull(runBlocking { model.savedExperimentReport() })
+        val review = requireNotNull(IdentificationHistory.analyze(saved))
+        assertEquals(plan.id, review.planId)
+        assertEquals("TEST1234567", review.routes.single().partNumber)
+
+        val sessions = JSONObject(model.diagnostics.export().json!!).getJSONArray("sessions")
+        val events = sessions.getJSONObject(sessions.length() - 1).getJSONArray("events")
+        val log = (0 until events.length()).map { events.getJSONObject(it) }
+        val detail = log.single { it.getString("kind") == "operation_end" }.getString("detail")
+        val note = log.single { it.optString("source") == "experiment" }.getString("text")
+        for (text in listOf(detail, note)) {
+            assertFalse("TEST1234567" in text)
+            assertFalse("54 45 53 54" in text)
+        }
+    }
+
     @Test fun noInitialPromptStillCompletesFixedReads() {
         val p = Platform(Socket(prompt = false)); val vm = vm(p)
         allow(vm, p)

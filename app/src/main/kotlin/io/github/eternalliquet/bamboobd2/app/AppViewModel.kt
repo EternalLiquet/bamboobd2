@@ -507,9 +507,10 @@ class AppViewModel @JvmOverloads constructor(
      * The experiment closes the shared connection and opens its own, unchanged from #64.
      */
     fun startExperiment(reviewed: Boolean, plan: IdentificationPlan = IdentificationPlan.BOTH): Boolean {
+        if (!reviewed || !plan.liveAllowed) return false
         val adapter = experimentAdapter() ?: return false
         val device = adapter.device()
-        if (!reviewed || experimentReuseRequired.value || _experiment.value.busy || listOf(benchJob, liveJob, recordingJob).any { it != null && !it.isCompleted } ||
+        if (experimentReuseRequired.value || _experiment.value.busy || listOf(benchJob, liveJob, recordingJob).any { it != null && !it.isCompleted } ||
             session.value is SessionState.Running || liveResultPending() || _recordingPending.value) return false
         if (!vehicle.releaseForOtherTool()) return false
         val attempt = ExperimentUiState(
@@ -559,8 +560,11 @@ class AppViewModel @JvmOverloads constructor(
                 experimentTransport?.close()
                 experimentTransport = null
                 val finished = _experiment.value
-                log.operationEnd("cayenne-part-number-experiment", finished.result?.outcome?.name ?: "NOT_STARTED", finished.phase)
-                log.interpretation("experiment", finished.phase)
+                // The private phase can contain a decoded identifier and raw reply bytes.
+                val outcome = finished.result?.outcome?.name ?: "NOT_STARTED"
+                val summary = finished.result?.summary?.takeIf { it.isNotBlank() } ?: outcome
+                log.operationEnd("cayenne-part-number-experiment", outcome, summary)
+                log.interpretation("experiment", summary)
                 log.end("experiment finished")
                 // Every attempted write is published before transport.write. If none was
                 // attempted, this run could not have changed adapter settings. Keep the

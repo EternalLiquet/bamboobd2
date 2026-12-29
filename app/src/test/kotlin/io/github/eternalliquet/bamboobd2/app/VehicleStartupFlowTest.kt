@@ -135,8 +135,11 @@ class VehicleStartupFlowTest {
         fun consent() = rule.onNodeWithText("I reviewed", substring = true).performScrollTo()
         val both = "A then B · up to two reads"
         val single = "B only · one read"
+        val host = "B only · app flow control"
+        val startHost = "Connect and run B with app flow control"
         val start = "Connect and run B only"
         click("Open experiment")
+        rule.onNodeWithText("B service records", substring = true).assertDoesNotExist()
         rule.onNodeWithText(both).assertIsSelected()
         rule.onNodeWithText(IdentificationExperiment.RAW_REQUEST).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("A · 729 → 793 · once").assertExists()
@@ -152,6 +155,16 @@ class VehicleStartupFlowTest {
         rule.onNodeWithText(IdentificationExperiment.preview()).assertDoesNotExist()
         consent().assertIsOff().performClick()
         rule.onNodeWithText(start).assertIsEnabled()
+        click(host)
+        rule.onNodeWithText(IdentificationExperiment.preview(IdentificationPlan.B_HOST)).assertExists()
+        rule.onNodeWithText(IdentificationExperiment.HOST_FLOW_CONTROL).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(startHost).assertIsNotEnabled()
+        consent().assertIsOff().performClick()
+        rule.onNodeWithText(startHost).assertIsEnabled()
+        click(single)
+        consent().assertIsOff()
+        rule.onNodeWithText(start).assertIsNotEnabled()
+        rule.onNodeWithText(IdentificationExperiment.HOST_FLOW_CONTROL).assertDoesNotExist()
         click(both)
         click(single)
         rule.onNodeWithText(start).assertIsNotEnabled()

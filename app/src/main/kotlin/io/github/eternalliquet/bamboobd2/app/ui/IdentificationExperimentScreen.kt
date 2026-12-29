@@ -36,12 +36,15 @@ private val IdentificationPlan.label: String
     get() = when (this) {
         IdentificationPlan.BOTH -> "A then B · up to two reads"
         IdentificationPlan.B_ONLY -> "B only · one read"
+        IdentificationPlan.B_HOST -> "B only · app flow control"
+        IdentificationPlan.CLUSTER_READ -> "B service records · offline only"
     }
 
 @Composable
 private fun PlanPicker(plan: IdentificationPlan, select: (IdentificationPlan) -> Unit) {
     Column(Modifier.selectableGroup()) {
-        for (option in listOf(IdentificationPlan.BOTH, IdentificationPlan.B_ONLY)) {
+        for (option in IdentificationPlan.entries) {
+            if (!option.liveAllowed) continue
             Row(
                 Modifier.fillMaxWidth()
                     .selectable(selected = plan == option, role = Role.RadioButton, onClick = { select(option) })
@@ -145,6 +148,7 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
                         }
                     }
                     val both = plan == IdentificationPlan.BOTH
+                    val host = plan == IdentificationPlan.B_HOST
                     // Always present the precise vehicle request and destinations before confirmation.
                     // The longer setup preview also lists the scanner configuration and stop rules.
                     BambooPanel {
@@ -152,10 +156,15 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
                         Text(IdentificationExperiment.RAW_REQUEST, fontFamily = FontFamily.Monospace)
                         if (both) Text("A · 729 → 793 · once")
                         Text("B · 714 → 77E · once")
+                        if (host) {
+                            Text("If B starts a valid 14-byte F187 reply, the app requests the remaining bytes once on B.")
+                            Text(IdentificationExperiment.HOST_FLOW_CONTROL, fontFamily = FontFamily.Monospace)
+                        }
                     }
                     Text(if (both) "The app tries A first. If a multipart reply starts but does not finish, the test stops before B."
                         else "The app tries B once. It skips A entirely.")
-                    Text("The scanner can automatically request more data for every accepted first frame before the app checks it. The app cannot limit how many of those messages the scanner sends.")
+                    Text(if (host) "The app asks the scanner to use a 100 ms timeout and disable automatic flow control. The scanner’s actual behavior is unverified."
+                        else "The scanner can automatically request more data for every accepted first frame before the app checks it. The app cannot limit how many of those messages the scanner sends.")
                     TextButton(onClick = { showPlan = !showPlan }) {
                         Text(if (showPlan) "Hide exact requests and setup" else "Review exact requests and setup")
                     }
@@ -169,8 +178,12 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
                     Row(Modifier.fillMaxWidth().toggleable(value = reviewed, role = Role.Checkbox,
                         onValueChange = { reviewedPlan = if (it && selectedPlan == plan) plan else null }).padding(vertical = 8.dp)) {
                         Checkbox(checked = reviewed, onCheckedChange = null)
-                        val reads = if (both) "up to two reads (A then B)" else "one read on B only"
-                        Text("I reviewed the test and approve $reads with automatic scanner flow control. The car is parked and ready.",
+                        val reads = when {
+                            both -> "up to two reads (A then B) with automatic scanner flow control"
+                            host -> "one read on B and at most one flow-control frame from the app"
+                            else -> "one read on B only with automatic scanner flow control"
+                        }
+                        Text("I reviewed the test and approve $reads. The car is parked and ready.",
                             Modifier.padding(start = 12.dp))
                     }
                     Button(onClick = {
@@ -181,7 +194,11 @@ fun IdentificationExperimentScreen(vm: AppViewModel, onBack: () -> Unit) {
                             exportMessage = null
                         } else exportMessage = "Check the current connection, scanner and review before starting again."
                     }, colors = bambooButtonColors(), enabled = reviewed, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (both) "Connect and run A then B" else "Connect and run B only")
+                        Text(when {
+                            both -> "Connect and run A then B"
+                            host -> "Connect and run B with app flow control"
+                            else -> "Connect and run B only"
+                        })
                     }
                 }
                 if (state.captureId != null) {
