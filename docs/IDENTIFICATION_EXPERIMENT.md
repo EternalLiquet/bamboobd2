@@ -8,6 +8,7 @@ The operator chooses one fixed plan before confirming. The default two-route pla
 | --- | --- | --- | --- |
 | Both | `two-endpoint-f187-adapter-flow-control-v6` | A, then B only if A permits progress | 2 |
 | B only | `single-endpoint-b-f187-adapter-flow-control-v7` | B alone | 1 |
+| B service records | `cluster-service-records-host-flow-control-v8` | B alone | 5 reads, plus the frames under [v8](#v8-cluster-records-with-host-flow-control) |
 
 The B-only plan narrows the existing experiment to the [stronger research lead](IDENTIFICATION_HISTORY.md#why-offer-route-b-alone). No route is assigned to a physical module.
 
@@ -68,7 +69,38 @@ For **B only**, run the shared setup, then the B column starting at **Set header
 
 **Protocol basis.** [Elm Electronics ELM327DSL](https://elmelectronics.com/wp-content/uploads/2020/05/ELM327DSL.pdf), pp. 14–15, 18 and 62–63, documents independent formatting and flow control, mode 1 header and data configuration, and the response to every first frame. See [Linux ISO-TP](https://docs.kernel.org/networking/iso15765-2.html) for block size and separation. [Veepeak](https://veepeak.com/products/obdcheck-ble) advertises v1.4 compatibility. Its actual implementation of this combination remains unknown, even if the setup returns `OK`. A firmware string alone cannot verify those features.
 
+## v8: cluster records with host flow control
+
+Added 2026-12-29. Everything outside this section describes v6 and v7. Not yet run on a vehicle.
+
+**Why host flow control.** Two explanations fit the six-byte replies:
+
+- The scanner holds each reply until `ATST` expires. At `ATST7D` (500 ms) that matches the roughly 517 ms before v5 sent its continuation. v8 uses `ATST19` (100 ms).
+- Some v1.5 clones accept `ATFCSM1` and then send no flow control, which leaves exactly the first six bytes ([owis-android 2793d9f, elm_bus.h](https://github.com/brstic/owis-android/blob/2793d9f45acd8cb2b34812193397c596a6fcc78d/app/src/main/cpp/elm_bus.h)). v8 sends no `ATFC*` command.
+
+A Veepeak OBDCheck BLE has carried host-built multi-frame messages on a Toyota ([tpms-relearn d8c9741](https://github.com/roosht3/tpms-relearn/blob/d8c9741e9319d03403c02e66b789f9a0814f54ad/docs/protocol.md)). High confidence for that report. The owner's firmware and this car may differ.
+
+**What it sends.** Shared setup with `ATST19`, then `ATSH714`, `ATCRA77E`, `ATBI`, then only these frames:
+
+| Frame | When | Limit |
+| --- | --- | --- |
+| `0322F18700000000` | First | Once |
+| `0322035100000000` to `0322035400000000` | Only after a complete part number starting with `7P5920` | Once each |
+| `30000A0000000000` (flow control, 10 ms separation) | After a valid first frame | Once per read |
+| `023E800000000000` (Tester Present, reply suppressed) | After "response pending", to keep the scanner listening | 20 per run, none once 5 s have passed since the read |
+
+No session change, security access, write, routine, retry or identifier search exists in this plan. `ClusterReadSession` is the only source of its vehicle frames.
+
+**Why these records.** [OWIS ed27a98, line 30](https://github.com/brstic/owis/blob/ed27a98875f1ab39a393dd842907dea39724332e/docs/SERVICE_FUNCTIONS_970.md#L30) lists `0351` to `0354` as service counters of the Panamera 970 cluster at 714/77E. High confidence for that statement, unverified for the 92A. Competing explanations for any reply: another meaning, another layout, or an unrelated record with the same number.
+
+**Stop rules.** NO DATA, an unexpected responder, a broken sequence, an announced length outside 8 to 128 bytes or an incomplete transfer ends the run. Rejections 11 and 31 are recorded and the next record follows. Any other rejection ends the run. A short scanner wait can miss a late reply. The run then stops as inconclusive.
+
+**Using the result.** Compare the bytes with the date and mileage of a known past oil service. A match in one record would support a shared layout and show the date order. It would not verify a reset.
+
 ## Acceptance and stop conditions
+
+These rules apply to v6 and v7.
+
 
 - Use the expected responder only. A matching first frame must have eight CAN data bytes, announce exactly 14 payload bytes and start with `62 F1 87`. Retain the first six bytes, then seven from `21` and the last byte from `22`. Ignore only final padding. Require the prompt. Reject missing, conflicting, extra, out-of-order, unsolicited or truncated frames. Stop on incomplete transfer and preserve the received count. A positive single-frame response stops the run as an unexpected short reply. Only a full 14-byte transfer can show a part number.
 - Keep the two-second exchange deadline including the write. A matching response-pending negative can extend the deadline to five seconds from the original request. Repeated pending messages cannot restart it. Keep the 60-second overall limit, 10-second connection bound, 64 KiB transcript and 256 received lines.

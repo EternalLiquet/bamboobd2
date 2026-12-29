@@ -146,7 +146,7 @@ private fun RoutePanel(route: RouteEvidence) {
                 Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             Text(route.setup, style = MaterialTheme.typography.bodySmall)
             Text(route.result)
-            val metrics = listOfNotNull(route.byteCount?.let { "$it/14 bytes" }, route.elapsedMillis?.let { "$it ms" })
+            val metrics = listOfNotNull(route.byteCount?.let { count -> route.expectedBytes?.let { "$count/$it bytes" } }, route.elapsedMillis?.let { "$it ms" })
             if (metrics.isNotEmpty()) Text(metrics.joinToString(" · "), style = MaterialTheme.typography.labelLarge)
             route.partNumber?.let {
                 Text("Reported part number", style = MaterialTheme.typography.labelMedium)

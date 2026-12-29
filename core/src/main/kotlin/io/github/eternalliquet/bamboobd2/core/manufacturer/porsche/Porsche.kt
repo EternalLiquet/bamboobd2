@@ -40,11 +40,12 @@ class PorscheService : ManufacturerService {
             requirements = listOf(Requirement.Make(Porsche.MAKE), cayenne),
             implementation = Implementation.ResearchExperiment(
                 IdentificationExperiment.PLAN_ID,
-                "Research only. Choose B alone or A then B. Both plans ask the scanner to manage flow control for part-number reads. " +
+                "Research only. Choose A then B, B alone, or B with four candidate service records. All plans only read. " +
                     "Results don't confirm which modules answered or any maintenance support.",
             ),
             source = "Issue #64 / PR #65. Both routes are hypotheses for the 2014 Cayenne S. " +
-                "Issue #74 covers scanner flow control. Issue #82 adds B alone based on a Porsche 981 comparison. The 92A may differ.",
+                "Issue #74 covers scanner flow control. Issue #82 adds B alone based on a Porsche 981 comparison. The record numbers are published for the Panamera 970 " +
+                "(https://github.com/brstic/owis/blob/ed27a98875f1ab39a393dd842907dea39724332e/docs/SERVICE_FUNCTIONS_970.md#L30). The 92A may differ.",
         ),
         CapabilityDefinition("porsche.cayenne92a.oil-service-read", "Oil service counter",
             listOf(Requirement.Make(Porsche.MAKE), cayenne, cluster), Implementation.None(noDefinition), maintenanceSource),

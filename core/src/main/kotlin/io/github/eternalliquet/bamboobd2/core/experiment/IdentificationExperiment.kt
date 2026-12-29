@@ -30,11 +30,13 @@ data class ExperimentResult(
 /** Only these fixed selections can be started. Imported recordings never supply a route. */
 enum class IdentificationPlan(val id: String, internal val version: Int) {
     BOTH(IdentificationExperiment.PLAN_ID, 6),
-    B_ONLY("single-endpoint-b-f187-adapter-flow-control-v7", 7);
+    B_ONLY("single-endpoint-b-f187-adapter-flow-control-v7", 7),
+    /** B's part number, then four service-record reads only if it is a cluster number. Host flow control. */
+    CLUSTER_READ("cluster-service-records-host-flow-control-v8", 8);
 
     internal val routes: List<IdentificationRoute> get() = when (this) {
         BOTH -> listOf(IdentificationRoute.A, IdentificationRoute.B)
-        B_ONLY -> listOf(IdentificationRoute.B)
+        B_ONLY, CLUSTER_READ -> listOf(IdentificationRoute.B)
     }
 }
 
@@ -58,14 +60,36 @@ object IdentificationExperiment {
             "ATSH${route.header}", "ATCRA${route.responder}", "ATFCSH${route.header}", "ATFCSD30020A", "ATFCSM1", "ATCFC1", "ATBI",
         )
 
+    // The scanner holds each reply until ATST expires. 7D (500 ms) delayed v5's flow control to about 517 ms after the
+    // first frame, and the transfer never continued. 19 is 100 ms. No ATFC*: the scanner must stay silent by itself.
+    internal val clusterSetup: List<String> = setup.map { if (it == "ATST7D") "ATST19" else it } +
+        listOf("ATSH${IdentificationRoute.B.header}", "ATCRA${IdentificationRoute.B.responder}", "ATBI")
+
     val commands: List<String> get() = commandsFor(IdentificationPlan.BOTH)
 
+    /** For CLUSTER_READ, flow control and keep-listening frames depend on the replies and are not listed. */
     fun commandsFor(plan: IdentificationPlan): List<String> =
-        plan.routes.flatMapIndexed { index, route -> setupFor(index, route) + RAW_REQUEST }
+        if (plan == IdentificationPlan.CLUSTER_READ) clusterSetup + ClusterReadSession.IDENTIFIERS.map(ClusterReadSession::request)
+        else plan.routes.flatMapIndexed { index, route -> setupFor(index, route) + RAW_REQUEST }
 
     private const val UNKNOWN = "Diagnostic family, module identity and Porsche applicability remain unknown. No service fields or reset verified."
 
-    fun preview(plan: IdentificationPlan = IdentificationPlan.BOTH): String = buildString {
+    private fun clusterPreview(): String = buildString {
+        val plan = IdentificationPlan.CLUSTER_READ
+        appendLine("${plan.id}. A live run requires an explicit operator action.")
+        appendLine("Reads only, on B 714 -> 77E. Normal ISO-TP, 11-bit CAN and 500 kbit/s are assumed.")
+        appendLine("F187 is the reported part number. 0351 to 0354 are service records published for the Panamera 970 cluster. The Cayenne may not have them, or may use them differently.")
+        commandsFor(plan).forEachIndexed { index, command -> appendLine("${index + 1}. $command\\r") }
+        appendLine("The four service records are requested only after a complete part number starting with ${ClusterReadSession.CLUSTER_PREFIX}.")
+        appendLine("The app sends flow control itself: ${ClusterReadSession.FLOW_CONTROL}, at most once per read, only after a valid first frame. The scanner's automatic flow control stays off.")
+        appendLine("If the control unit reports \"pending\", the app sends ${ClusterReadSession.KEEP_LISTENING} (Tester Present, no reply requested) to keep the scanner listening: at most ${ClusterReadSession.MAX_POLLS} in the run and none once 5 s have passed since that read.")
+        appendLine("No session change, security access, write, reset, retry or identifier search. A read rejected with 11 or 31 is recorded and the next one follows. Any other rejection, NO DATA or incomplete transfer stops the run.")
+        appendLine("2s per exchange / 60s total; ${ClusterReadSession.MAX_LENGTH} bytes per record; 64 KiB transcript and 256 received lines.")
+        appendLine("ATD restores configurable defaults; ATBI bypasses protocol validation. Reads may cause warnings, wake modules or drain power. Host limits do not bound physical controller retries.")
+        appendLine(UNKNOWN)
+    }
+
+    fun preview(plan: IdentificationPlan = IdentificationPlan.BOTH): String = if (plan == IdentificationPlan.CLUSTER_READ) clusterPreview() else buildString {
         appendLine("${plan.id}. A live run requires an explicit operator action.")
         appendLine("This experiment assumes normal ISO-TP, 11-bit CAN and 500 kbit/s.")
         if (plan == IdentificationPlan.BOTH) {
@@ -79,7 +103,7 @@ object IdentificationExperiment {
         }
         appendLine(when (plan) {
             IdentificationPlan.BOTH -> "At most two F187 requests from the app."
-            IdentificationPlan.B_ONLY -> "At most one F187 request from the app."
+            else -> "At most one F187 request from the app."
         })
         appendLine("No manual continuation, retry, fallback or cleanup writes.")
         val headers = plan.routes.joinToString(" or ") { it.header }
@@ -152,11 +176,14 @@ object IdentificationExperiment {
         var currentEvidence: String? = null
         val routeSummaries = mutableListOf<String>()
         var partialSize = 0
+        val flowControl = if (plan == IdentificationPlan.CLUSTER_READ)
+            " with host-managed flow control. Host attempt and receive times only. ECU timing is unobserved. "
+        else " with adapter-managed flow control (mode 1). Host attempt and receive times only. " +
+            "Adapter transmissions and ECU timing are unobserved. "
         fun publish(outcome: ExperimentOutcome, reason: String, message: String = ""): ExperimentResult = ExperimentResult(
             outcome, (observations + listOfNotNull(currentEvidence) + reason + UNKNOWN).distinct().joinToString(" "),
             recorder.script(plan.id, (if (live) "Bluetooth Classic identification attempt" else "Constructed software rehearsal") +
-                " with adapter-managed flow control (mode 1). Host attempt and receive times only. " +
-                "Adapter transmissions and ECU timing are unobserved. Outcome: $outcome. $reason")
+                flowControl + "Outcome: $outcome. $reason")
                 .copy(provenance = if (live) "RAW_CAPTURE" else "SYNTHETIC", sourceTier = if (live) "capture" else "constructed"),
             false, // No cleanup writes. Retain the power-cycle requirement.
             preflightChunks.toList(), requestAtMillis.toList(),
@@ -206,31 +233,29 @@ object IdentificationExperiment {
             }
         }
 
-        suspend fun exchange(command: String, responder: String? = null): String {
+        /** One write and its reply lines up to the prompt. The only place that touches the transport after startup. */
+        suspend fun transact(
+            command: String, kind: Request.Kind, deadline: () -> Long, onAttempt: (Long) -> Unit = {}, acceptLine: (String) -> Unit,
+        ) {
             currentCoroutineContext().ensureActive()
-            val vehicle = responder != null
-            currentEvidence = null
-            if (vehicle && (++attemptedFrames > routes.size || command != RAW_REQUEST)) throw ExperimentStop("Unexpected vehicle request")
             val writeBytes = command.length + 1
             if (writeBytes > 65536 - retainedBytes) throw ExperimentStop("64 KiB transcript cap exceeded before write")
             retainedBytes += writeBytes
             requestAtMillis += started.elapsedNow().inWholeMilliseconds
+            onAttempt(requestAtMillis.last())
             recorder.onWrite(command)
             publish(ExperimentOutcome.RUNNING, "Attempting $command; delivery not established.")
             val start = timeSource.markNow()
             // The write is inside the same two-second deadline as the initial response.
-            withTimeout(2000L) { transport.write(Request(command, if (vehicle) Request.Kind.VEHICLE else Request.Kind.ADAPTER)) }
-            val reply = Reply(command, responder)
+            withTimeout(2000L) { transport.write(Request(command, kind)) }
             val line = StringBuilder()
             fun consumeLine() {
-                reply.acceptLine(line.toString().trim())
+                acceptLine(line.toString().trim())
                 line.clear()
-                partialSize = reply.assembly.size
-                reply.status?.let { currentEvidence = "Responder $responder: ${it.description}" }
             }
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val remaining = reply.deadline - start.elapsedNow().inWholeMilliseconds
+                val remaining = deadline() - start.elapsedNow().inWholeMilliseconds
                 if (remaining <= 0) throw ExperimentStop("Deadline without terminal prompt at $command", "The scanner timed out.")
                 val chunk = withTimeout(remaining) { transport.read() }
                     ?: throw ExperimentStop("Disconnected before terminal prompt at $command", "The scanner disconnected.")
@@ -253,21 +278,50 @@ object IdentificationExperiment {
                         }
                     }
                 }
-                if (prompt) {
-                    val final = reply.finish(synthetic = !live)
-                    if (!vehicle) return final.description
-                    routeSummaries += "Read $attemptedFrames: ${final.summary}"
-                    currentEvidence = null
-                    partialSize = 0
-                    return final.description
-                }
+                if (prompt) return
             }
+        }
+
+        suspend fun exchange(command: String, responder: String? = null): String {
+            val vehicle = responder != null
+            currentEvidence = null
+            if (vehicle && (++attemptedFrames > routes.size || command != RAW_REQUEST)) throw ExperimentStop("Unexpected vehicle request")
+            val reply = Reply(command, responder)
+            transact(command, if (vehicle) Request.Kind.VEHICLE else Request.Kind.ADAPTER, { reply.deadline }) { text ->
+                reply.acceptLine(text)
+                partialSize = reply.assembly.size
+                reply.status?.let { currentEvidence = "Responder $responder: ${it.description}" }
+            }
+            val final = reply.finish(synthetic = !live)
+            if (!vehicle) return final.description
+            routeSummaries += "Read $attemptedFrames: ${final.summary}"
+            currentEvidence = null
+            partialSize = 0
+            return final.description
+        }
+
+        suspend fun readCluster() {
+            for (command in clusterSetup) exchange(command)
+            val session = ClusterReadSession()
+            try {
+                while (true) {
+                    val command = session.next ?: break
+                    transact(command, Request.Kind.VEHICLE, { ClusterReadSession.EXCHANGE_MILLIS }, session::sent, session::acceptLine)
+                    session.settle()
+                }
+            } finally {
+                // Keep whatever arrived, however the run ends.
+                observations += session.evidence()
+                currentEvidence = session.progress()
+            }
+            routeSummaries += session.progress()
         }
 
         try {
             withTimeout(60000L) {
                 if (live) drainStartup()
-                for ((index, route) in routes.withIndex()) {
+                if (plan == IdentificationPlan.CLUSTER_READ) readCluster()
+                else for ((index, route) in routes.withIndex()) {
                     if (index > 0) delay(1000L)
                     for (command in setupFor(index, route)) exchange(command)
                     val reply = exchange(RAW_REQUEST, route.responder)
@@ -373,7 +427,7 @@ object IdentificationExperiment {
     )
 
     /** Raw CAN lines only: explicit 11-bit ID, no DLC digit, PCI included. */
-    private fun rawFrame(line: String, responder: String): List<Int> {
+    internal fun rawFrame(line: String, responder: String): List<Int> {
         val compact = line.replace(" ", "").uppercase()
         if (!Regex("[0-9A-F]{5,19}").matches(compact) || (compact.length - 3) % 2 != 0)
             throw ExperimentStop("Malformed raw CAN line or unexpected adapter text")
@@ -439,7 +493,7 @@ object IdentificationExperiment {
     suspend fun rehearse(
         plan: IdentificationPlan = IdentificationPlan.BOTH,
         onUpdate: (ExperimentResult) -> Unit = {},
-    ): ExperimentResult = run(IdentificationRehearsalTransport(), plan = plan, onUpdate = onUpdate)
+    ): ExperimentResult = run(IdentificationRehearsalTransport(plan), plan = plan, onUpdate = onUpdate)
 
     internal class ExperimentStop(
         message: String,
@@ -449,7 +503,7 @@ object IdentificationExperiment {
 }
 
 /** Constructed responses, no device access. Route state is needed because both payloads are identical. */
-internal class IdentificationRehearsalTransport : AdapterTransport {
+internal class IdentificationRehearsalTransport(private val plan: IdentificationPlan = IdentificationPlan.BOTH) : AdapterTransport {
     override val kind = TransportKind.FAKE
     private var responder = "793"
     private val pending = ArrayDeque<ByteArray>()
@@ -458,10 +512,19 @@ internal class IdentificationRehearsalTransport : AdapterTransport {
         val reply = when {
             request.text == "ATI" -> "ELM327 simulated\r>"
             request.kind == Request.Kind.ADAPTER -> "OK\r>"
+            plan == IdentificationPlan.CLUSTER_READ -> clusterReply(request.text)
             responder == "793" -> "793 10 0E 62 F1 87 44 45 4D\r793 21 4F 31 32 33 34 35 36\r793 22 37 00 00 00 00 00 00\r>"
             else -> "77E 10 0E 62 F1 87 44 45 4D\r77E 21 4F 31 32 33 34 35 36\r77E 22 38 00 00 00 00 00 00\r>"
         }
         pending.add(reply.toByteArray(Charsets.US_ASCII))
     }
     override suspend fun read(): ByteArray? = pending.removeFirstOrNull()
+
+    /** Invented bytes. They do not suggest what a real record contains. */
+    private fun clusterReply(request: String): String = when (request) {
+        ClusterReadSession.request(0xF187) -> "77E 10 0E 62 F1 87 37 50 35\r>"
+        ClusterReadSession.FLOW_CONTROL -> "77E 21 39 32 30 44 45 4D 4F\r77E 22 31 00 00 00 00 00 00\r>"
+        ClusterReadSession.request(0x0354) -> "77E 03 7F 22 31 00 00 00 00\r>"
+        else -> "77E 07 62 ${request.substring(4, 6)} ${request.substring(6, 8)} 01 02 03 04\r>"
+    }
 }

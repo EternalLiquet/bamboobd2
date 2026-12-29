@@ -378,7 +378,7 @@ class IdentificationExperimentTest {
             )
             val history = requireNotNull(review(result))
             assertEquals(plan.id, history.planId)
-            assertEquals(if (plan == IdentificationPlan.B_ONLY) listOf("B") else listOf("A", "B"),
+            assertEquals(if (plan == IdentificationPlan.BOTH) listOf("A", "B") else listOf("B"),
                 history.routes.map { it.route })
             assertTrue(history.routes.all { it.result == "Not attempted" && it.byteCount == null })
             assertTrue(history.note.orEmpty().contains("line limit"))
