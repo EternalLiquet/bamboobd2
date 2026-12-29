@@ -107,3 +107,13 @@ A [Porsche Cars North America Technical Information bulletin](https://static.oem
 This is therefore related-Porsche workflow evidence only. It is a useful naming/shape lead for what a future Cayenne source might expose, but it does **not** establish that the 958/92A cluster stores these fields, that the same PIWIS path applies, or that any identifier/transport/session/payload is shared. It also documents a write/reset workflow, so BambooBD2 adds no request, write, or reset based on it. The exact Cayenne oil-only field, route, adapter behavior, and independent before/after proof remain unknown.
 
 The next evidence target remains a same-variant 958/92A source or lawful sanitized trace that identifies the instrument-cluster route and independently maps oil-only last-service mileage/date, without transferring related-platform identifiers or conflating configured intervals with intermediate/main fields.
+
+
+## New same-generation owner/forum cluster lead checked 2026-12-29
+
+Two indexed public owner discussions add same-generation context without exposing a wire definition:
+
+- [Rennlist Cayenne Coding, page 22](https://rennlist.com/forums/cayenne-958-2011-2018/1160705-cayenne-coding-the-ultimate-guide-and-discussion-22.html) is an owner report for the Cayenne 958 generation describing the **Instrument Cluster** service-interval pages. The indexed excerpt names an annual oil indicator with a distance threshold and a due date, then shows analogous Intermediate and Major pages. It is useful same-cluster UI evidence, but it provides no module identity, request/response, raw field, software version, or proof for the owner's V8.
+- [6SpeedOnline, Resetting Oil Change Indicator](https://www.6speedonline.com/forums/cayenne-958/326831-resetting-oil-change-indicator.html) includes a 2012 Cayenne Turbo owner reporting that an X431r tool cleared the oil service. [The iCarScan review](https://www.6speedonline.com/forums/cayenne-958/381520-quick-review-of-icarscan-3.html) reports oil and intermediate resets on other 958 variants. These are unverified first-person tool reports, not BambooBD2 or Veepeak evidence, and they do not disclose the exchange.
+
+The useful advance is narrower than “a reset works”: same-generation owners independently describe separate oil/intermediate/main cluster pages and at least one reports an oil-only tool result. The next direct lead is therefore a sanitized report/export from one of these tools containing the instrument-cluster identification and service page values, not another generic ELM survey. Until that exists, the app must keep the oil read and reset unavailable.
