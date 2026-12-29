@@ -97,7 +97,7 @@ class VehicleStartupFlowTest {
                 command.startsWith("ATCRA") -> filter = command.drop(5)
                 command == "ATFCSM1" -> customFlow = true
                 command == "ATSP0" -> automaticProtocol = true
-                command == "ATI" -> return "ELM327 simulated\r>"
+                command == "ATI" -> return "ELM327 v1.5\r>"
                 command == "0322F18700000000" -> return "$filter 10 0E 62 F1 87 54 45 53\r>"
                 command == "0100" && (raw || header != null || filter != null || customFlow || !automaticProtocol) ->
                     return "793 03 7F 00 11\r>"
