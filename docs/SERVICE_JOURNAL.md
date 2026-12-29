@@ -1,6 +1,6 @@
 # Cayenne service displays and the read path
 
-Use **Tools → Service journal** for a manual record of the dashboard. You can compare what it displayed on two dates without Bluetooth. Nothing here reads, changes or resets a reminder.
+Use **On this device → Service journal** for a manual record of the dashboard. You can compare what it displayed on two dates without Bluetooth. Nothing here reads, changes or resets a reminder.
 
 ## What to record
 

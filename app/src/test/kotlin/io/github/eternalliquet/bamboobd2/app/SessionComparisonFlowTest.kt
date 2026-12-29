@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -117,6 +118,26 @@ class SessionComparisonFlowTest {
         rule.onNodeWithText("Saved sessions").performScrollTo().performClick()
         rule.onNodeWithText("Choose two sessions").assertIsNotEnabled()
         rule.onNodeWithText("Save at least two readable sessions to compare them.").assertIsDisplayed()
+        rule.onNodeWithText("No saved sessions yet.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aSessionRemovedAfterListingCanBeDismissedWithoutStartingARead() {
+        val directory = sessionsDir().also { it.deleteRecursively() }
+        val snapshot = record("removed", 1_700_000_000_000, 50.0)
+        FileSessionStore(directory).save(snapshot)
+        val date = DateFormat.getDateTimeInstance().format(Date(snapshot.startedAt))
+        rule.onNodeWithText("Saved sessions").performScrollTo().performClick()
+        waitForSavedRow(date)
+        assertTrue(directory.resolve("removed.1.json").delete())
+        rule.onNodeWithText(date).performClick()
+        waitFor("This session could not be opened.")
+        rule.onNodeWithText("This session could not be opened.").assertIsDisplayed()
+        rule.onAllNodes(hasText("Preview summary")).assertCountEquals(0)
+        rule.onNodeWithContentDescription("Back").performClick()
+        savedTop()
+        waitFor("No saved sessions yet.")
+        rule.onNodeWithText("No saved sessions yet.").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -135,6 +156,8 @@ class SessionComparisonFlowTest {
         rule.onNodeWithText("Choose sessions from the same vehicle. The app cannot verify that they are.").assertIsDisplayed()
         waitForSavedRow(firstDate)
         rule.onNodeWithText(firstDate).performClick()
+        waitForSavedRow(firstDate)
+        rule.onNodeWithText(firstDate).assertIsSelected()
         waitForSavedRow(secondDate)
         rule.onNodeWithText(secondDate).performClick()
         savedTop()

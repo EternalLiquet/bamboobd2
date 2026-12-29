@@ -1,6 +1,10 @@
 # Project status
 
-Updated 2026-12-29 against [master at 0c9c052](https://github.com/EternalLiquet/bamboobd2/commit/0c9c052d0e781c8053103cddb31c9a1eb387f15f). Check [issues](https://github.com/EternalLiquet/bamboobd2/issues) and [pull requests](https://github.com/EternalLiquet/bamboobd2/pulls) for integration status.
+Updated 2026-12-29 against [master at db0c864](https://github.com/EternalLiquet/bamboobd2/commit/db0c8644436184241e14691b5b621c6e4aafdb59). Check [issues](https://github.com/EternalLiquet/bamboobd2/issues) and [pull requests](https://github.com/EternalLiquet/bamboobd2/pulls) for integration status.
+
+## Android interface
+
+[0.7 development · #20](https://github.com/EternalLiquet/bamboobd2/issues/20) applies [Bamboo Night](docs/DESIGN.md) to the dashboard, manufacturer features, active results and saved sessions. The system theme controls light and dark surfaces. Host coverage is separate from the pending device pass. The development version does not certify automatic service reads.
 
 ## Identification and service work
 

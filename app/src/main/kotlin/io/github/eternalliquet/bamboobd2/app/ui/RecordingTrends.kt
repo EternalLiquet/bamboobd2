@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.dp
@@ -29,6 +28,7 @@ fun RecordingTrends(series: List<RecordingSeries>, nowElapsed: Long, all: Boolea
             label = { Text(stringResource(R.string.recording_window_all)) })
     }
     if (series.isEmpty()) Text(stringResource(R.string.recording_no_observations))
+    val traceColor = MaterialTheme.colorScheme.primary
     series.forEach { s ->
         val label = if (Mode01Catalog.lookup(s.key.pid) != null) stringResource(mode01LabelId(s.key.pid)) else stringResource(R.string.sensor_pid_label, s.key.pid)
         Text(stringResource(R.string.recording_series_label, label, s.key.pid,
@@ -54,9 +54,9 @@ fun RecordingTrends(series: List<RecordingSeries>, nowElapsed: Long, all: Boolea
                             if (i == 0) path.moveTo(x(point.elapsedMillis), y(point.value!!))
                             else path.lineTo(x(point.elapsedMillis), y(point.value!!))
                         }
-                        drawPath(path, Color(0xFF31688A), style = Stroke(width = 2.dp.toPx()))
+                        drawPath(path, traceColor, style = Stroke(width = 2.dp.toPx()))
                     }
-                    segment.forEach { point -> drawCircle(Color(0xFF31688A), 3.dp.toPx(),
+                    segment.forEach { point -> drawCircle(traceColor, 3.dp.toPx(),
                         center = androidx.compose.ui.geometry.Offset(x(point.elapsedMillis), y(point.value!!))) }
                 }
             }
@@ -68,9 +68,9 @@ fun RecordingTrends(series: List<RecordingSeries>, nowElapsed: Long, all: Boolea
         if (expanded && s.history.isNotEmpty()) {
             val selected = index.coerceIn(0, s.history.lastIndex)
             Text(stringResource(R.string.recording_history_position, selected + 1, s.history.size))
-            TextButton(onClick = { index = selected - 1 }, enabled = selected > 0,
+            TextButton(onClick = { index = selected - 1 }, colors = bambooFlatButtonColors(), enabled = selected > 0,
                 modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recording_previous)) }
-            TextButton(onClick = { index = selected + 1 }, enabled = selected < s.history.lastIndex,
+            TextButton(onClick = { index = selected + 1 }, colors = bambooFlatButtonColors(), enabled = selected < s.history.lastIndex,
                 modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.recording_next)) }
             val point = s.history[selected]
             val status = when (point.outcome) {

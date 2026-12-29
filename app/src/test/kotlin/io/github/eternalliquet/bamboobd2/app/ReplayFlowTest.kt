@@ -1,6 +1,8 @@
 package io.github.eternalliquet.bamboobd2.app
 
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.dp
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
 import androidx.lifecycle.ViewModelProvider
@@ -36,6 +39,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 
 /**
@@ -63,7 +67,9 @@ class ReplayFlowTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h640dp-night", fontScale = 1.5f)
     fun reopenedBroadSyntheticSnapshotExplainsResponderCapabilityAndMissingMeasurement() {
+        val failure = "malformed synthetic reply with a long explanation that wraps on a compact display"
         val record = SessionRecord(
             schemaVersion = SessionRecord.SCHEMA_VERSION, id = "broad", startedAt = 1, endedAt = 20,
             provenance = Provenance.REPLAY, sourceLabel = "replay:synthetic-broad", complete = false,
@@ -78,7 +84,8 @@ class ReplayFlowTest {
             readings = listOf(
                 Reading("04", ReadingResult.Value(50.0, "%", "7E8"), 10),
                 Reading("11", ReadingResult.Value(40.0, "%", "7E8"), 11),
-                Reading("42", ReadingResult.Failed("malformed"), 12),
+                Reading("0D", ReadingResult.Unsupported, 11),
+                Reading("42", ReadingResult.Failed(failure, "7E8"), 12),
             ),
             events = listOf(SessionEvent(1, "read_scope", "FULL"), SessionEvent(20, "failed", "synthetic stop")),
         )
@@ -95,7 +102,13 @@ class ReplayFlowTest {
         rule.onNodeWithText("Control module voltage · 7E8: Supported by this responder").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Control module voltage · 7E8: Requested, but no value arrived").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("40 % (7E8)").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Not read").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Not reported by this vehicle").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Failed (no value)").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("responder 7E8").performScrollTo().assertIsDisplayed()
+        rule.onAllNodes(hasText(failure, substring = true)).assertCountEquals(0)
         showReason("Reason: synthetic stop")
+        rule.onNodeWithText("No value: $failure").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -108,9 +121,10 @@ class ReplayFlowTest {
         rule.onNodeWithText("P0133 (stored)").performScrollTo().assertIsDisplayed()
         assertBroadReplayTemperatures()
 
-        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.onNodeWithText("Save").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Saved")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("Done").performScrollTo().performClick()
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        rule.onNodeWithText("Done").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
         rule.onNodeWithText("Saved sessions").performScrollTo().performClick()
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("REPLAY · replay:can-complete · Partial results")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("REPLAY · replay:can-complete · Partial results").performClick()
@@ -120,6 +134,10 @@ class ReplayFlowTest {
     }
 
     private fun assertBroadReplayTemperatures() {
+        // A single announcement pairs each code with its responder and each reading with its result.
+        rule.onNode(hasText("P0133 (stored)") and hasText("responder 7E8")).performScrollTo().assertIsDisplayed()
+        rule.onNode(hasText("Long fuel trim bank 1") and hasText("No data: no reply to the request"))
+            .performScrollTo().assertIsDisplayed()
         // These distinct catalog readings intentionally have the same synthetic value.
         rule.onNodeWithText("Coolant temperature").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Intake air temperature").performScrollTo().assertIsDisplayed()

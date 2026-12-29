@@ -2,8 +2,9 @@ package io.github.eternalliquet.bamboobd2.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,10 +15,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.eternalliquet.bamboobd2.app.R
 import io.github.eternalliquet.bamboobd2.core.model.DtcKind
@@ -36,59 +39,184 @@ import io.github.eternalliquet.bamboobd2.core.session.SessionController
 import java.text.DateFormat
 import java.util.Date
 
-/** Read-only rendering of a session record, used live and when reopening. */
+/** The same evidence is shown during a scan, after it stops and when reopened. */
 @Composable
-fun SessionResults(record: SessionRecord, showStatus: Boolean, showReadings: Boolean = true) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        var details by remember(record.id) { mutableStateOf(false) }
+fun SessionResults(
+    record: SessionRecord,
+    showStatus: Boolean,
+    showReadings: Boolean = true,
+    actions: @Composable () -> Unit = {},
+    afterReadings: @Composable () -> Unit = {},
+) {
+    var details by remember(record.id) { mutableStateOf(false) }
+    BambooPanel {
         if (showStatus) {
-            Text(statusText(record), style = MaterialTheme.typography.titleMedium)
-            val stopped = record.outcome == SessionOutcome.FAILED || record.outcome == SessionOutcome.DISCONNECTED
-            if (record.provenance == Provenance.LIVE && (stopped || record.scanStatus == ScanStatus.FAILED)) {
-                Text(stringResource(R.string.scan_check_connection), style = MaterialTheme.typography.bodyMedium)
-            }
-            // Reader reasons can contain adapter replies. Keep them opt-in on both new and saved scans.
-            val protocol = record.events.lastOrNull { it.kind == ElmObdReader.PROTOCOL_NOTE }?.detail
-            val reason = record.events.lastOrNull()?.detail?.takeIf { stopped && it.isNotBlank() }
-            val notes = record.events.mapNotNull { event ->
-                val label = when (event.kind) {
-                    SessionController.CODES_NOT_READ -> R.string.reason_codes_not_read
-                    SessionController.CODES_INCOMPLETE -> R.string.reason_codes_incomplete
-                    ElmObdReader.SUPPORTED_PIDS_UNKNOWN -> R.string.reason_map_not_read
-                    else -> return@mapNotNull null
-                }
-                label to event.detail
-            }
-            if (protocol != null || reason != null || notes.isNotEmpty() || record.readings.any { it.result is ReadingResult.Failed }) {
-                TextButton(onClick = { details = !details }) {
-                    Text(stringResource(if (details) R.string.vc_details_hide else R.string.vc_details_show))
-                }
-                if (details) {
-                    protocol?.let { Text(stringResource(R.string.protocol_line, it), style = MaterialTheme.typography.bodyMedium) }
-                    reason?.let { Text(stringResource(R.string.stop_reason, it), style = MaterialTheme.typography.bodyMedium) }
-                    notes.forEach { (label, note) -> Text(stringResource(label, note), style = MaterialTheme.typography.bodyMedium) }
-                }
-            }
+            ScanOutcome(record, details) { details = !details }
+            HorizontalDivider()
         }
-
-        Text(stringResource(R.string.codes_heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        Text(stringResource(R.string.codes_scope), style = MaterialTheme.typography.bodySmall)
+        ResultHeading(stringResource(R.string.codes_heading))
         record.dtcs.forEach { dtc ->
             val kind = if (dtc.kind == DtcKind.STORED) R.string.code_stored else R.string.code_pending
-            Text("${dtc.code} (${stringResource(kind)})", style = MaterialTheme.typography.bodyLarge)
+            ResultLine {
+                Text("${dtc.code} (${stringResource(kind)})", style = MaterialTheme.typography.titleMedium)
+                dtc.ecu?.let { SupportingText(stringResource(R.string.compare_responder, it)) }
+            }
         }
-        // "No codes" only when every list was read completely; otherwise say what is missing.
+        // "No codes" requires both lists to be complete, including while a scan is running.
         when {
-            record.allCodesRead -> if (record.dtcs.isEmpty()) Text(stringResource(R.string.no_codes), style = MaterialTheme.typography.bodyLarge)
-            record.dtcs.isEmpty() && record.dtcKindsRead.isEmpty() -> Text(stringResource(R.string.not_read), style = MaterialTheme.typography.bodyLarge)
-            else -> Text(stringResource(R.string.codes_incomplete), style = MaterialTheme.typography.bodyLarge)
+            record.allCodesRead -> if (record.dtcs.isEmpty()) Text(stringResource(R.string.no_codes))
+            record.dtcs.isEmpty() && record.dtcKindsRead.isEmpty() -> SupportingText(stringResource(R.string.not_read))
+            else -> Text(stringResource(R.string.codes_incomplete), color = MaterialTheme.colorScheme.tertiary)
+        }
+        SupportingText(stringResource(R.string.codes_scope))
+        actions()
+    }
+    if (showReadings) Snapshot(record, details)
+    afterReadings()
+    if (showReadings) SensorSupport(record.supportedPids)
+}
+
+@Composable
+internal fun scanStatusColor(status: ScanStatus?): Color = when (status) {
+    ScanStatus.COMPLETE -> MaterialTheme.colorScheme.primary
+    ScanStatus.PARTIAL, ScanStatus.CANCELLED -> MaterialTheme.colorScheme.tertiary
+    ScanStatus.FAILED, ScanStatus.DISCONNECTED -> MaterialTheme.colorScheme.error
+    null -> MaterialTheme.colorScheme.onSurface
+}
+
+@Composable
+private fun ScanOutcome(record: SessionRecord, details: Boolean, toggle: () -> Unit) {
+    Text(
+        statusText(record),
+        style = MaterialTheme.typography.titleLarge,
+        color = scanStatusColor(record.scanStatus),
+        modifier = Modifier.semantics {
+            heading()
+            liveRegion = LiveRegionMode.Polite
+        },
+    )
+    val stopped = record.outcome == SessionOutcome.FAILED || record.outcome == SessionOutcome.DISCONNECTED
+    if (record.provenance == Provenance.LIVE && (stopped || record.scanStatus == ScanStatus.FAILED)) {
+        Text(stringResource(R.string.scan_check_connection), style = MaterialTheme.typography.bodyMedium)
+    }
+    // Reader reasons can contain adapter replies. Keep them opt-in on both new and saved scans.
+    val protocol = record.events.lastOrNull { it.kind == ElmObdReader.PROTOCOL_NOTE }?.detail
+    val reason = record.events.lastOrNull()?.detail?.takeIf { stopped && it.isNotBlank() }
+    val notes = record.events.mapNotNull { event ->
+        val label = when (event.kind) {
+            SessionController.CODES_NOT_READ -> R.string.reason_codes_not_read
+            SessionController.CODES_INCOMPLETE -> R.string.reason_codes_incomplete
+            ElmObdReader.SUPPORTED_PIDS_UNKNOWN -> R.string.reason_map_not_read
+            else -> return@mapNotNull null
+        }
+        label to event.detail
+    }
+    if (protocol != null || reason != null || notes.isNotEmpty() || record.readings.any { it.result is ReadingResult.Failed }) {
+        TextButton(onClick = toggle) {
+            Text(stringResource(if (details) R.string.vc_details_hide else R.string.vc_details_show))
+        }
+        if (details) {
+            protocol?.let { Text(stringResource(R.string.protocol_line, it), style = MaterialTheme.typography.bodyMedium) }
+            reason?.let { Text(stringResource(R.string.stop_reason, it), style = MaterialTheme.typography.bodyMedium) }
+            notes.forEach { (label, note) -> Text(stringResource(label, note), style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+@Composable
+private fun Snapshot(record: SessionRecord, details: Boolean) {
+    BambooPanel {
+        val isSnapshot = record.readings.isNotEmpty() ||
+            record.events.any { it.kind == SessionController.READ_SCOPE && it.detail == "FULL" }
+        ResultHeading(stringResource(if (isSnapshot) R.string.snapshot_heading else R.string.readings_heading))
+        if ((record.supportedPids as? SupportedPids.Known)?.complete == false) {
+            Text(stringResource(R.string.discovery_incomplete), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.tertiary)
+        }
+        if (record.events.any { it.kind == SessionController.READINGS_NOT_REQUESTED }) {
+            Text(stringResource(R.string.readings_not_requested))
+            return@BambooPanel
         }
 
-        if (!showReadings) return@Column
-        HorizontalDivider()
-        Text(stringResource(R.string.sensor_support_heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        Text(stringResource(R.string.sensor_support_explainer), style = MaterialTheme.typography.bodySmall)
-        val known = record.supportedPids as? SupportedPids.Known
+        // Keep responder rows together. Absent catalog entries never push returned values off screen.
+        val byPid = record.readings.groupBy { it.pid }
+        val time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+        Mode01Catalog.readings.filter { it.pid in byPid }.forEach { pid ->
+            val label = stringResource(mode01LabelId(pid.pid))
+            HorizontalDivider()
+            byPid.getValue(pid.pid).forEach { reading -> ReadingRow(label, reading, details, time) }
+            record.missingResponders(pid.pid).forEach { ecu ->
+                SupportingText(stringResource(R.string.sensor_missing_ecu, label, ecu))
+            }
+        }
+        // A missing reading is not a claim about support. The per-responder map is separate below.
+        val absent = Mode01Catalog.readings.filterNot { it.pid in byPid }
+        if (absent.isNotEmpty()) {
+            if (byPid.isNotEmpty()) HorizontalDivider()
+            Text(stringResource(R.string.not_read), style = MaterialTheme.typography.titleSmall)
+            if (byPid.isNotEmpty()) {
+                SupportingText(absent.map { stringResource(mode01LabelId(it.pid)) }.joinToString(" · "))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadingRow(label: String, reading: Reading, details: Boolean, time: DateFormat) {
+    val colors = MaterialTheme.colorScheme
+    val result = reading.result
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        ResultLine {
+            Text(label, modifier = Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            when (result) {
+                is ReadingResult.Value -> Text(
+                    "${formatValue(result.value)} ${result.unit}" + (result.ecu?.let { " ($it)" } ?: ""),
+                    color = colors.primary, style = MaterialTheme.typography.titleMedium,
+                )
+                ReadingResult.Unsupported -> SupportingText(stringResource(R.string.unsupported))
+                ReadingResult.UnknownCapability -> SupportingText(stringResource(R.string.unknown_capability))
+                ReadingResult.NoData -> Text(stringResource(R.string.no_data), color = colors.tertiary,
+                    style = MaterialTheme.typography.bodyMedium)
+                is ReadingResult.Failed -> Text(
+                    if (details) stringResource(R.string.reading_failed, result.reason) else stringResource(R.string.compare_failed),
+                    color = colors.error, style = MaterialTheme.typography.titleSmall,
+                )
+            }
+        }
+        if (result is ReadingResult.Failed) {
+            result.ecu?.let { SupportingText(stringResource(R.string.compare_responder, it)) }
+        }
+        if (result !is ReadingResult.Unsupported && result !is ReadingResult.UnknownCapability) {
+            SupportingText(stringResource(R.string.reading_captured_at, time.format(Date(reading.atMillis))))
+        }
+    }
+}
+
+/** Long labels and large text can move the value to a full-width line. */
+@Composable
+private fun ResultLine(content: @Composable () -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) { content() }
+}
+
+@Composable
+private fun ResultHeading(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+}
+
+@Composable
+private fun SupportingText(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun SensorSupport(map: SupportedPids) {
+    BambooPanel {
+        ResultHeading(stringResource(R.string.sensor_support_heading))
+        SupportingText(stringResource(R.string.sensor_support_explainer))
+        val known = map as? SupportedPids.Known
         val responders = known?.pages?.mapNotNull { it.ecu }?.distinct()?.sorted().orEmpty()
         val advertised = (known?.pids.orEmpty() + known?.pages.orEmpty().flatMap { it.supportedIds })
             .filter { it.matches(Regex("[0-9A-F]{2}")) && it !in Mode01Catalog.pageIds }
@@ -96,53 +224,14 @@ fun SessionResults(record: SessionRecord, showStatus: Boolean, showReadings: Boo
         candidates.forEach { pid ->
             val label = Mode01Catalog.lookup(pid)?.let { stringResource(mode01LabelId(pid)) }
                 ?: stringResource(R.string.sensor_pid_label, pid)
-            val support = record.supportedPids.capability(pid).capability
-            Text(stringResource(R.string.sensor_support_row, label, stringResource(supportLabel(support))))
-            responders.forEach { ecu ->
-                val state = record.supportedPids.capability(pid, ecu).capability
-                Text(stringResource(R.string.sensor_support_ecu_row, label, ecu, stringResource(supportLabel(state, true))),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        HorizontalDivider()
-        val isSnapshot = record.readings.isNotEmpty() ||
-            record.events.any { it.kind == SessionController.READ_SCOPE && it.detail == "FULL" }
-        Text(stringResource(if (isSnapshot) R.string.snapshot_heading else R.string.readings_heading), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        if ((record.supportedPids as? SupportedPids.Known)?.complete == false) {
-            Text(stringResource(R.string.discovery_incomplete), style = MaterialTheme.typography.bodySmall)
-        }
-        if (record.events.any { it.kind == SessionController.READINGS_NOT_REQUESTED }) {
-            Text(stringResource(R.string.readings_not_requested), style = MaterialTheme.typography.bodyLarge)
-        } else Mode01Catalog.readings.forEach { pid ->
-            // One row per responder; a PID never read shows once as "Not read".
-            val forPid = record.readings.filter { it.pid == pid.pid }
-            val readings: List<Reading?> = if (forPid.isEmpty()) listOf(null) else forPid
-            readings.forEach { reading ->
-                val value = when (val result = reading?.result) {
-                    is ReadingResult.Value -> "${formatValue(result.value)} ${result.unit}" + (result.ecu?.let { " ($it)" } ?: "")
-                    ReadingResult.Unsupported -> stringResource(R.string.unsupported)
-                    ReadingResult.UnknownCapability -> stringResource(R.string.unknown_capability)
-                    ReadingResult.NoData -> stringResource(R.string.no_data)
-                    is ReadingResult.Failed -> if (details) stringResource(R.string.reading_failed, result.reason)
-                        else stringResource(R.string.compare_failed)
-                    null -> stringResource(R.string.not_read)
+            val support = map.capability(pid).capability
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.sensor_support_row, label, stringResource(supportLabel(support))),
+                    style = MaterialTheme.typography.bodyMedium)
+                responders.forEach { ecu ->
+                    val state = map.capability(pid, ecu).capability
+                    SupportingText(stringResource(R.string.sensor_support_ecu_row, label, ecu, stringResource(supportLabel(state, true))))
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(stringResource(mode01LabelId(pid.pid)))
-                    Text(value, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
-                }
-                reading?.takeIf { it.result !is ReadingResult.Unsupported && it.result !is ReadingResult.UnknownCapability }?.let {
-                    Text(
-                        stringResource(R.string.reading_captured_at, DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it.atMillis))),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-            // A functional request may get a value from one ECU and silence from another.
-            // Only show a missing responder when its own map positively advertised this PID.
-            record.missingResponders(pid.pid).forEach { ecu ->
-                Text(stringResource(R.string.sensor_missing_ecu, stringResource(mode01LabelId(pid.pid)), ecu),
-                    style = MaterialTheme.typography.bodySmall)
             }
         }
     }
