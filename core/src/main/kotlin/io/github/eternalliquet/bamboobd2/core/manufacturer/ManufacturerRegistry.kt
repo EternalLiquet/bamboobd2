@@ -70,7 +70,7 @@ object CapabilityEvaluator {
                 }
                 is Requirement.Profile -> {
                     val profile = context.profile
-                    if (profile == null) return CapabilityState(definition, CapabilityStatus.NEEDS_CONFIRMATION, "Confirm the model to check this.")
+                    if (profile == null) return CapabilityState(definition, if (impl is Implementation.None) CapabilityStatus.UNAVAILABLE else CapabilityStatus.NEEDS_CONFIRMATION, "Confirm the model to check this.")
                     if (profile.id !in requirement.profileIds)
                         return CapabilityState(definition, CapabilityStatus.UNAVAILABLE, "Not prepared for the ${profile.name}.")
                 }
