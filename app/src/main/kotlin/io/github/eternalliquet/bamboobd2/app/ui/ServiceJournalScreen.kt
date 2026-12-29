@@ -255,7 +255,8 @@ private fun JournalEditor(
         }
         JournalPanel {
             JournalHeading("Display values")
-            Text("Keep any minus signs and zeros. Leave missing values blank. Use YYYY-MM for the due month.",
+            Text("Use remaining distance and days only. Exclude the odometer and elapsed time. " +
+                "Keep minus signs and zeros. Leave missing values blank. Use YYYY-MM for the due month.",
                 style = MaterialTheme.typography.bodyMedium)
             JournalField("Distance", distance, enabled) {
                 distance = it

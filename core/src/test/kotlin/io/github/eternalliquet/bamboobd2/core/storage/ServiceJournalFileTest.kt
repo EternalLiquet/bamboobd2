@@ -36,6 +36,8 @@ class ServiceJournalFileTest {
         assertTrue(store.add(a))
         val json = file.readText()
         for (bad in listOf("", "invalid", "x".repeat(131073), json.replace("\"version\":1", "\"version\":2"),
+            json.replaceFirst(",", " "),
+            json.replace("\"days\":0", "\"days\":4,\"days\":0"),
             json.replace("\"slot\":3", "\"slot\":0"))) {
             file.writeText(bad)
             assertNull(store.list())

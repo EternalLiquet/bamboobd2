@@ -28,10 +28,14 @@ class ServiceJournalFile(private val file: File) {
                 stream.readFully(bytes)
                 if (stream.read() != -1) return null
             }
-            val journal = Json.decodeFromString(Journal.serializer(), bytes.decodeToString(throwOnInvalidSequence = true))
+            val encoded = bytes.decodeToString(throwOnInvalidSequence = true)
+            val journal = Json.decodeFromString(Journal.serializer(), encoded)
             val rows = journal.entries
             if (journal.version != VERSION || rows.size > MAX_ENTRIES || rows.any { it.problem() != null } ||
                 rows.distinctBy { it.recordedAt }.size != rows.size) return null
+            // Only this writer creates v1. Never normalize duplicate keys or malformed separators
+            // into a new file, even if a decoder accepts them. Compare before changing row order.
+            if (Json.encodeToString(Journal.serializer(), journal) != encoded) return null
             rows.sortedByDescending { it.recordedAt }
         } catch (_: IOException) { null }
           catch (_: IllegalArgumentException) { null }

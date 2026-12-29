@@ -11,7 +11,7 @@ Use **Tools → Service journal** for a manual record of the dashboard. You can 
 
 The journal subtracts the earlier value from the later one in the same unit. A missing value or changed unit prevents that delta. Calendar months are compared as months. Due status is independent of the numeric fields. The journal never projects a deadline, converts a month to days or infers a reset from a jump. A slot reused for a different car, a clock change or mistyped entry invalidates that comparison.
 
-Entries stay in a bounded private versioned file. New entries never silently remove older ones. At 200 entries, choose an entry to remove and confirm before adding another. The app rejects invalid data, duplicate timestamps and unrecognized file versions. A failed or corrupt read does not authorize replacement.
+Entries stay in a bounded private versioned file. New entries never silently remove older ones. At 200 entries, choose an entry to remove and confirm before adding another. The app checks for invalid fields, duplicate timestamps and unrecognized file versions. It accepts only its own exact v1 encoding, including field order and separators. This can detect malformed records but cannot detect every transcription error or corruption into another valid value. A failed or corrupt read does not authorize replacement.
 
 ## Evidence review · 2026-12-29
 
