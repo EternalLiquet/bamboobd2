@@ -1,0 +1,20 @@
+sample car-A cluster-1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+oil 123456 2023-10-25
+intermediate 100321 2022-05-10
+main 90021 2021-01-12
+# OWIS trace v1
+@ 681 689 0
+T 22 D1 11
+R 62 D1 11 D3 01 E2 40 CD
+T 22 D1 12
+R 62 D1 12 17 0A 19
+sample car-A cluster-1 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+oil 132345 2024-11-26
+intermediate 100321 2022-05-10
+main 90021 2021-01-12
+# OWIS trace v1
+@ 681 689 0
+T 22 D1 12
+R 62 D1 12 18 0B 1A
+T 22 D1 11
+R 62 D1 11 D3 02 04 F9 CD
