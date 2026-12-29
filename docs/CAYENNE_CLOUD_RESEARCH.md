@@ -87,3 +87,14 @@ The cluster route/read-service question remains open. Public documentary researc
 The two test-source files, `CounterHypotheses.kt` and `CounterHypothesesTest.kt`, were implemented in local commit `7b891ba9a36be18021d8102638a035718a1fea32`. Twelve constructed cases pass; the full core check passes 157 tests, plus the existing core-purity, API compatibility/negative-control and transport-registry checks. Independent GPT-6.1 Sol extra-high review of that exact code commit found no changes required. Final branch validation is recorded separately in the cloud handoff.
 
 The experiment preserves multiple fits for byte order, sign and scale, distinguishes declared changing-counter models, and retains constant-anchor ambiguity. It rejects missing metadata and undeclared all-ones interpretation. Its output cannot promote unknown applicability into Porsche support. No production source, Android behavior, request policy, dependency or CI configuration changed. No APK or vehicle result is claimed.
+
+
+## New exact-92A lead checked 2026-12-29
+
+The current [e-Scan Porsche coverage page](https://www.e-iscan.com/public/i3esp/spec/PORSCHE/PORSCHE%20DiagnosticService.html), version 2026.05, lists **Cayenne 958/92A (after 2011)** with an Oil Reset quick service. Its 958/92A section also lists the instrument cluster's **Service interval display - oil service**. This is useful exact-generation vendor coverage. It still supplies no request bytes, response layout, cluster software identity, field units, reset preconditions or proof that an ordinary ELM adapter can carry the exchange. It is a maintainer/vendor capability claim.
+
+The public [PCM-Forge service-reset research](https://github.com/nirvananils/PCM-Forge/blob/c080dd8dd4d4a90179f5ba112aacc8a86795b20a/research/SERVICE_RESET_RESEARCH.md) reports a different, unverified experiment on a Cayenne 958. It says one route accepted an oil-reset routine while the oil counter did not clear, and says the actual cluster route remained unresolved. It identifies a candidate cluster role and a head-unit route, but does not provide a verified 2014 S V8 trace or a safe BambooBD2 request. I treated this as a route-exclusion warning, not a definition.
+
+The [Ross-Tech UDS service-reset page](https://ross-tech.de/sri/) documents IDE00342 oil service and IDE03351/IDE03352 inspection channels for ASAM/UDS instrument clusters from roughly model year 2011/2012. That is related VW-family evidence. It does not establish that the Cayenne uses those channels, their values, or the same address. No related-platform identifier is promoted to BambooBD2.
+
+The resulting capability gate records the exact 958/92A lead while retaining unavailable status until a non-VIN module identity, protocol and route, exact oil field definition, adapter behavior and an independent oil-only before/after observation are available.
