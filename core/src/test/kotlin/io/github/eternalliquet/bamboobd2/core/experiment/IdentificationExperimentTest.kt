@@ -9,7 +9,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class IdentificationExperimentTest {
     @Test fun identificationStopsBeforeAnyVehicleReadWhenAtiDoesNotIdentifyTheScanner() = runTest {
-        val bad = listOf("OK", "LV RESET", "ERR94", "ACT ALERT", "?", "ATI", "ELM327", "ELM327 v1.5 LV RESET",
+        val bad = listOf("", "OK", "LV RESET", "ERR94", "ACT ALERT", "?", "ATI", "ELM327", "ELM327 v1.5 LV RESET",
             "ELM327 v1.5\rOK", "ELM327 v1.5\rELM327 v1.5", "private text", "ELM327 simulated")
         for (plan in IdentificationPlan.entries) for (line in bad) {
             val script = ExperimentScript(identification = line, split = true, echo = true)
